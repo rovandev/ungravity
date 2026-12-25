@@ -162,7 +162,7 @@ class KaggleApi {
       'enableInternet': enableInternet,
       'datasetDataSources': datasetDataSources,
       if (enableGpu) 'machineShape': 'NvidiaTeslaT4',
-      if (sessionTimeoutSeconds != null) 'sessionTimeoutSeconds': sessionTimeoutSeconds,
+      'sessionTimeoutSeconds': ?sessionTimeoutSeconds,
     };
 
     final resp = await _client

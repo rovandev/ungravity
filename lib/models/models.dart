@@ -71,7 +71,7 @@ class ModelPreset {
       name: 'Qwen3.8 27B',
       subtitle: 'Abliterated · Dense 27B · Strong reasoning',
       repoId: 'huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF',
-      filename: 'Huihui-Qwen3.8-27B-abliterated-Q4_K_M.gguf',
+      filename: 'Huihui-Qwen3.8-27B-abliterated-UD-DW-Q4_K_M.gguf',
       sizeLabel: '16.6 GB',
       tag: 'Dense',
     ),
@@ -177,6 +177,8 @@ class ToolEvent {
   String output;
   ToolStatus status;
   int durationMs;
+  int linesAdded;
+  int linesRemoved;
 
   ToolEvent({
     required this.id,
@@ -185,7 +187,34 @@ class ToolEvent {
     this.output = '',
     this.status = ToolStatus.running,
     this.durationMs = 0,
+    this.linesAdded = 0,
+    this.linesRemoved = 0,
   });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'args': args,
+        'output': output,
+        'status': status.name,
+        'durationMs': durationMs,
+        'linesAdded': linesAdded,
+        'linesRemoved': linesRemoved,
+      };
+
+  factory ToolEvent.fromJson(Map<String, dynamic> j) => ToolEvent(
+        id: (j['id'] ?? '').toString(),
+        name: (j['name'] ?? '').toString(),
+        args: Map<String, dynamic>.from((j['args'] as Map?) ?? {}),
+        output: (j['output'] ?? '').toString(),
+        status: ToolStatus.values.firstWhere(
+          (s) => s.name == j['status'],
+          orElse: () => ToolStatus.done,
+        ),
+        durationMs: (j['durationMs'] is num) ? (j['durationMs'] as num).toInt() : 0,
+        linesAdded: (j['linesAdded'] is num) ? (j['linesAdded'] as num).toInt() : 0,
+        linesRemoved: (j['linesRemoved'] is num) ? (j['linesRemoved'] as num).toInt() : 0,
+      );
 
   String get summary {
     if (name == 'run_command') {
@@ -222,6 +251,61 @@ class AgentMessage {
     this.error,
   })  : tools = tools ?? [],
         timestamp = timestamp ?? DateTime.now();
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'role': role.name,
+        'content': content,
+        'tools': tools.map((t) => t.toJson()).toList(),
+        'timestamp': timestamp.toIso8601String(),
+        'error': error,
+      };
+
+  factory AgentMessage.fromJson(Map<String, dynamic> j) => AgentMessage(
+        id: (j['id'] ?? '').toString(),
+        role: j['role'] == MessageRole.user.name ? MessageRole.user : MessageRole.assistant,
+        content: (j['content'] ?? '').toString(),
+        tools: (j['tools'] as List<dynamic>? ?? [])
+            .map((e) => ToolEvent.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList(),
+        timestamp: DateTime.tryParse((j['timestamp'] ?? '').toString()) ?? DateTime.now(),
+        error: j['error']?.toString(),
+      );
+}
+
+class ChatSession {
+  final String id;
+  String title;
+  final String project;
+  DateTime updatedAt;
+  final List<AgentMessage> messages;
+
+  ChatSession({
+    required this.id,
+    required this.title,
+    this.project = 'Kaggle T4×2',
+    DateTime? updatedAt,
+    List<AgentMessage>? messages,
+  })  : updatedAt = updatedAt ?? DateTime.now(),
+        messages = messages ?? [];
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'project': project,
+        'updatedAt': updatedAt.toIso8601String(),
+        'messages': messages.map((m) => m.toJson()).toList(),
+      };
+
+  factory ChatSession.fromJson(Map<String, dynamic> j) => ChatSession(
+        id: (j['id'] ?? '').toString(),
+        title: (j['title'] ?? 'New Conversation').toString(),
+        project: (j['project'] ?? 'Kaggle T4×2').toString(),
+        updatedAt: DateTime.tryParse((j['updatedAt'] ?? '').toString()) ?? DateTime.now(),
+        messages: (j['messages'] as List<dynamic>? ?? [])
+            .map((e) => AgentMessage.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList(),
+      );
 }
 
 class WorkspaceEntry {
@@ -274,6 +358,7 @@ class GpuMetric {
 
 class TelemetryData {
   final String model;
+  final String engine;
   final int ctxLen;
   final bool cached;
   final int uptimeSec;
@@ -285,6 +370,7 @@ class TelemetryData {
 
   const TelemetryData({
     required this.model,
+    this.engine = 'llama-server',
     required this.ctxLen,
     required this.cached,
     required this.uptimeSec,
@@ -297,6 +383,7 @@ class TelemetryData {
 
   factory TelemetryData.fromJson(Map<String, dynamic> j) => TelemetryData(
         model: (j['model'] ?? '').toString(),
+        engine: (j['engine'] ?? 'llama-server').toString(),
         ctxLen: (j['ctx_len'] is num) ? (j['ctx_len'] as num).toInt() : 32768,
         cached: j['cached'] == true,
         uptimeSec: (j['uptime_sec'] is num) ? (j['uptime_sec'] as num).toInt() : 0,

@@ -288,6 +288,7 @@ class _ConsoleTabState extends State<ConsoleTab> {
                 ),
                 const SizedBox(height: 12),
                 _kv('Model', t.model),
+                _kv('Engine', t.engine),
                 _kv('Context Window', '${t.ctxLen} tokens'),
                 _kv('Weight Source', t.cached ? 'Private Dataset Cache (/kaggle/input)' : 'Hugging Face Download'),
                 _kv('Uptime', '${t.uptimeSec ~/ 60}m ${t.uptimeSec % 60}s'),

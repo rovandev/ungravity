@@ -1,29 +1,37 @@
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// Authentic Antigravity-inspired obsidian palette & typography tokens.
 class UG {
-  // Deep Obsidian Canvas & Elevated Surfaces (No purple-on-dark tropes)
-  static const Color bg = Color(0xFF090B0F);
-  static const Color surface1 = Color(0xFF10141B);
-  static const Color surface2 = Color(0xFF161C26);
-  static const Color surface3 = Color(0xFF1E2633);
-  static const Color border = Color(0xFF232C3B);
-  static const Color borderSubtle = Color(0xFF1A212E);
+  // Pitch-black / ultra-deep obsidian canvas (no blue-slate box soup)
+  static const Color bg = Color(0xFF0A0B0E);
+  static const Color bgPure = Color(0xFF050608);
+  static const Color surface1 = Color(0xFF111216);
+  static const Color surface2 = Color(0xFF17191E);
+  static const Color surface3 = Color(0xFF20232B);
+  static const Color composerBg = Color(0xFF14151A);
+  static const Color codeInlineBg = Color(0xFF1A1D24);
+  static const Color border = Color(0xFF262932);
+  static const Color borderSubtle = Color(0xFF1B1D24);
 
-  // Typography Colors
-  static const Color textPrimary = Color(0xFFF0F4F8);
-  static const Color textSecondary = Color(0xFF8B97AA);
-  static const Color textMuted = Color(0xFF566275);
+  // Typography
+  static const Color textPrimary = Color(0xFFF3F4F6);
+  static const Color textSecondary = Color(0xFF9CA3AF);
+  static const Color textMuted = Color(0xFF626875);
+  static const Color inlineCodeText = Color(0xFFA5D6FF);
 
-  // Precision Accents
-  static const Color accent = Color(0xFF38BDF8); // Electric Ice Cyan
-  static const Color accentSoft = Color(0x1F38BDF8);
-  static const Color live = Color(0xFF22C55E); // Emerald GPU Active
-  static const Color liveSoft = Color(0x1F22C55E);
-  static const Color warn = Color(0xFFF59E0B); // Amber Thinking/Tool
-  static const Color warnSoft = Color(0x1FF59E0B);
-  static const Color danger = Color(0xFFF43F5E); // Coral Stop/Error
-  static const Color dangerSoft = Color(0x1FF43F5E);
+  // Crisp signature accents
+  static const Color accent = Color(0xFF38BDF8);
+  static const Color accentSoft = Color(0x1C38BDF8);
+  static const Color whiteBtn = Color(0xFFF5F7FA);
+  static const Color live = Color(0xFF22C55E);
+  static const Color liveSoft = Color(0x1A22C55E);
+  static const Color warn = Color(0xFFF59E0B);
+  static const Color warnSoft = Color(0x1AF59E0B);
+  static const Color danger = Color(0xFFF43F5E);
+  static const Color dangerSoft = Color(0x1AF43F5E);
+  static const Color diffAdd = Color(0xFF4ADE80);
+  static const Color diffDel = Color(0xFFFB7185);
 
   static TextStyle mono({
     double size = 12.5,
@@ -39,10 +47,10 @@ class UG {
       );
 
   static TextStyle sans({
-    double size = 14,
+    double size = 14.5,
     Color color = textPrimary,
     FontWeight weight = FontWeight.w400,
-    double height = 1.4,
+    double height = 1.48,
     double? letterSpacing,
   }) =>
       GoogleFonts.inter(
@@ -54,12 +62,12 @@ class UG {
       );
 
   static TextStyle display({
-    double size = 22,
+    double size = 20,
     Color color = textPrimary,
-    FontWeight weight = FontWeight.w700,
-    double letterSpacing = -0.5,
+    FontWeight weight = FontWeight.w600,
+    double letterSpacing = -0.35,
   }) =>
-      GoogleFonts.spaceGrotesk(
+      GoogleFonts.inter(
         fontSize: size,
         color: color,
         fontWeight: weight,
@@ -72,11 +80,11 @@ class UG {
       scaffoldBackgroundColor: bg,
       canvasColor: bg,
       colorScheme: const ColorScheme.dark(
-        primary: accent,
+        primary: whiteBtn,
         secondary: accent,
         surface: surface1,
         error: danger,
-        onPrimary: Color(0xFF06131C),
+        onPrimary: Color(0xFF090A0D),
         onSecondary: Color(0xFF06131C),
         onSurface: textPrimary,
         onError: Colors.white,
@@ -89,6 +97,10 @@ class UG {
         backgroundColor: bg,
         elevation: 0,
         scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+      ),
+      drawerTheme: const DrawerThemeData(
+        backgroundColor: bgPure,
         surfaceTintColor: Colors.transparent,
       ),
       dividerTheme: const DividerThemeData(
@@ -110,13 +122,13 @@ class UG {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: accent, width: 1.4),
+          borderSide: const BorderSide(color: Color(0xFF4B5563), width: 1.2),
         ),
-        hintStyle: sans(size: 13.5, color: textMuted),
+        hintStyle: sans(size: 14, color: textMuted),
         labelStyle: sans(size: 13, color: textSecondary),
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: surface3,
+        backgroundColor: surface2,
         contentTextStyle: sans(size: 13, color: textPrimary),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(

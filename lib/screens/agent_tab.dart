@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/models.dart';
@@ -9,9 +10,17 @@ import '../widgets/tool_card.dart';
 
 class AgentTab extends StatefulWidget {
   final AppController controller;
+  final VoidCallback onOpenFiles;
+  final VoidCallback onOpenConsole;
   final VoidCallback onOpenSettings;
 
-  const AgentTab({super.key, required this.controller, required this.onOpenSettings});
+  const AgentTab({
+    super.key,
+    required this.controller,
+    required this.onOpenFiles,
+    required this.onOpenConsole,
+    required this.onOpenSettings,
+  });
 
   @override
   State<AgentTab> createState() => _AgentTabState();
@@ -21,13 +30,6 @@ class _AgentTabState extends State<AgentTab> {
   final _promptCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
 
-  static const _quickPrompts = [
-    ('/files', 'List workspace files and summarize the project structure.'),
-    ('/plan', 'Create a step-by-step implementation plan before editing files.'),
-    ('/test', 'Run the project tests or check syntax and fix any errors.'),
-    ('/fix', 'Inspect the latest error, patch the root cause, and verify.'),
-  ];
-
   @override
   void dispose() {
     _promptCtrl.dispose();
@@ -36,435 +38,447 @@ class _AgentTabState extends State<AgentTab> {
   }
 
   void _send([String? overrideText]) {
+    final c = widget.controller;
     final text = overrideText ?? _promptCtrl.text.trim();
     if (text.isEmpty) return;
+    if (c.phase != RuntimePhase.live) {
+      if (c.phase == RuntimePhase.offline || c.phase == RuntimePhase.error) {
+        c.wakeAgent();
+      }
+      return;
+    }
     if (overrideText == null) _promptCtrl.clear();
-    widget.controller.sendPrompt(text);
+    c.sendPrompt(text);
     Future.delayed(const Duration(milliseconds: 120), () {
       if (_scrollCtrl.hasClients) {
         _scrollCtrl.animateTo(
-          _scrollCtrl.position.maxScrollExtent + 240,
-          duration: const Duration(milliseconds: 240),
+          _scrollCtrl.position.maxScrollExtent + 300,
+          duration: const Duration(milliseconds: 220),
           curve: Curves.easeOut,
         );
       }
     });
   }
 
+  void _openModelPicker() {
+    final c = widget.controller;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: UG.surface1,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        side: BorderSide(color: UG.border),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(color: UG.border, borderRadius: BorderRadius.circular(2)),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Text('Model & Runtime', style: UG.display(size: 16.5)),
+                  const Spacer(),
+                  TextButton(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      widget.onOpenSettings();
+                    },
+                    child: Text('All settings', style: UG.sans(size: 12.5, color: UG.accent)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              for (final p in ModelPreset.defaults.where((m) => m.id != 'custom')) ...[
+                InkWell(
+                  onTap: () {
+                    c.saveSettings(c.settings.copyWith(modelPresetId: p.id));
+                    Navigator.pop(ctx);
+                  },
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                    decoration: BoxDecoration(
+                      color: c.settings.modelPresetId == p.id ? UG.surface3 : Colors.transparent,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: c.settings.modelPresetId == p.id ? UG.border : UG.borderSubtle,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.auto_awesome_rounded,
+                          size: 16,
+                          color: c.settings.modelPresetId == p.id ? UG.accent : UG.textMuted,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(p.name, style: UG.sans(size: 13.5, weight: FontWeight.w600)),
+                              Text(p.subtitle, style: UG.sans(size: 11.8, color: UG.textSecondary)),
+                            ],
+                          ),
+                        ),
+                        if (c.settings.modelPresetId == p.id)
+                          const Icon(Icons.check_rounded, size: 18, color: UG.accent),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Text('Context:', style: UG.sans(size: 12.5, color: UG.textSecondary)),
+                  const Spacer(),
+                  for (final ctxLen in [8192, 16384, 32768, 65536])
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: ChoiceChip(
+                        label: Text('${ctxLen ~/ 1024}K', style: UG.mono(size: 11)),
+                        selected: c.settings.ctxLen == ctxLen,
+                        selectedColor: UG.surface3,
+                        backgroundColor: UG.bg,
+                        side: BorderSide(color: c.settings.ctxLen == ctxLen ? UG.accent : UG.border),
+                        onSelected: (_) {
+                          c.saveSettings(c.settings.copyWith(ctxLen: ctxLen));
+                          Navigator.pop(ctx);
+                        },
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openQuickActions() {
+    final c = widget.controller;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: UG.surface1,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        side: BorderSide(color: UG.border),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.rocket_launch_outlined, color: UG.accent, size: 20),
+                title: Text(c.phase == RuntimePhase.live ? 'Stop Kaggle GPU' : 'Wake Kaggle GPU T4 × 2', style: UG.sans(size: 14)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  if (c.phase == RuntimePhase.live) {
+                    c.stopAgent();
+                  } else {
+                    c.wakeAgent();
+                  }
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.bolt_rounded, color: UG.live, size: 20),
+                title: Text('Pre-cache model on CPU (0 GPU hrs)', style: UG.sans(size: 14)),
+                subtitle: Text(c.cacheDatasetReady ? 'Dataset already ready' : 'One-time setup for ~45s startups', style: UG.sans(size: 11.5, color: UG.textSecondary)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  c.buildModelCacheDataset();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.folder_open_outlined, color: UG.textSecondary, size: 20),
+                title: Text('Inspect workspace files', style: UG.sans(size: 14)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  widget.onOpenFiles();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.terminal_rounded, color: UG.textSecondary, size: 20),
+                title: Text('Open bash console & GPU telemetry', style: UG.sans(size: 14)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  widget.onOpenConsole();
+                },
+              ),
+              const Divider(),
+              for (final qp in const [
+                ('/files', 'List workspace files and explain the structure.'),
+                ('/plan', 'Create a concise implementation plan before editing files.'),
+                ('/test', 'Run tests or syntax checks and fix any failures.'),
+              ])
+                ListTile(
+                  dense: true,
+                  leading: Text(qp.$1, style: UG.mono(size: 12.5, color: UG.accent, weight: FontWeight.w600)),
+                  title: Text(qp.$2, style: UG.sans(size: 12.8, color: UG.textSecondary)),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _promptCtrl.text = qp.$2;
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _relativeTime(DateTime dt) {
+    final diff = DateTime.now().difference(dt);
+    if (diff.inSeconds < 60) return 'just now';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+    if (diff.inHours < 24) return '${diff.inHours}h ago';
+    return '${diff.inDays}d ago';
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
-
-    if (c.phase == RuntimePhase.offline || c.phase == RuntimePhase.error) {
-      return _buildOfflineHero(c);
-    }
-    if (c.phase.isBusy) {
-      return _buildBootTimeline(c);
-    }
-
     return Column(
       children: [
         Expanded(
-          child: c.messages.isEmpty ? _buildEmptyLive(c) : _buildMessages(c),
+          child: c.phase.isBusy
+              ? _buildBootView(c)
+              : c.messages.isNotEmpty
+                  ? _buildThread(c)
+                  : _buildMinimalEmpty(c),
         ),
-        _buildComposer(c),
+        if (c.phase == RuntimePhase.error && c.errorMessage != null) _buildInlineError(c),
+        _buildFloatingComposer(c),
       ],
     );
   }
 
-  Widget _buildOfflineHero(AppController c) {
-    final preset = c.settings.activePreset;
-    final hasErr = c.phase == RuntimePhase.error && c.errorMessage != null;
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(18, 22, 18, 28),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget _buildInlineError(AppController c) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: UG.dangerSoft,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: UG.danger.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SurfaceCard(
-            color: UG.surface1,
-            padding: const EdgeInsets.all(20),
-            radius: 18,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const BrandLogo(size: 42),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(preset.name, style: UG.display(size: 18)),
-                          Text(preset.subtitle, style: UG.sans(size: 12.5, color: UG.textSecondary)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    const MetaChip(text: 'T4 × 2 · 32GB VRAM', icon: Icons.memory_rounded, color: UG.accent),
-                    MetaChip(
-                      text: '${(c.settings.ctxLen ~/ 1024)}K ctx',
-                      icon: Icons.data_array_rounded,
-                    ),
-                    MetaChip(
-                      text: c.cacheDatasetReady ? 'Dataset Cached' : 'HF Download',
-                      icon: c.cacheDatasetReady ? Icons.bolt_rounded : Icons.cloud_download_outlined,
-                      color: c.cacheDatasetReady ? UG.live : UG.warn,
-                    ),
-                    MetaChip(
-                      text: 'Auto-stop ${c.settings.idleStopSec}s',
-                      icon: Icons.timer_outlined,
-                    ),
-                  ],
-                ),
-                if (hasErr) ...[
-                  const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: UG.dangerSoft,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: UG.danger.withValues(alpha: 0.35)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.error_outline_rounded, size: 16, color: UG.danger),
-                            const SizedBox(width: 6),
-                            Text('Launch Failed', style: UG.sans(size: 12.5, weight: FontWeight.w600, color: UG.danger)),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        SelectableText(
-                          c.errorMessage!,
-                          style: UG.mono(size: 11, color: const Color(0xFFFDA4AF), height: 1.4),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 20),
-                SizedBox(
-                  width: double.infinity,
-                  height: 50,
-                  child: FilledButton.icon(
-                    onPressed: c.wakeAgent,
-                    icon: const Icon(Icons.rocket_launch_rounded, size: 19),
-                    label: Text(
-                      hasErr ? 'Retry Wake GPU' : 'Wake UnGravity GPU',
-                      style: UG.sans(size: 14.5, weight: FontWeight.w600, color: const Color(0xFF04131E)),
-                    ),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: UG.accent,
-                      foregroundColor: const Color(0xFF04131E),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                  ),
-                ),
-                if (!c.cacheDatasetReady) ...[
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 44,
-                    child: OutlinedButton.icon(
-                      onPressed: c.cacheBuilding ? null : c.buildModelCacheDataset,
-                      icon: c.cacheBuilding
-                          ? const SizedBox(
-                              width: 15,
-                              height: 15,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: UG.accent),
-                            )
-                          : const Icon(Icons.download_for_offline_outlined, size: 17),
-                      label: Text(
-                        c.cacheBuilding
-                            ? (c.cacheStatusText.isEmpty ? 'Caching on CPU...' : c.cacheStatusText)
-                            : 'Pre-cache Model on CPU (0 GPU quota)',
-                        overflow: TextOverflow.ellipsis,
-                        style: UG.sans(size: 12.5, weight: FontWeight.w500, color: UG.textPrimary),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: UG.border),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
+          const Padding(
+            padding: EdgeInsets.only(top: 1),
+            child: Icon(Icons.error_outline_rounded, size: 16, color: UG.danger),
           ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: SurfaceCard(
-                  onTap: () => c.saveSettings(c.settings.copyWith(autoWakeOnOpen: !c.settings.autoWakeOnOpen)),
-                  padding: const EdgeInsets.all(13),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.play_circle_outline_rounded,
-                            size: 17,
-                            color: c.settings.autoWakeOnOpen ? UG.accent : UG.textMuted,
-                          ),
-                          const Spacer(),
-                          Text(
-                            c.settings.autoWakeOnOpen ? 'ON' : 'OFF',
-                            style: UG.mono(
-                              size: 10.5,
-                              color: c.settings.autoWakeOnOpen ? UG.accent : UG.textMuted,
-                              weight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text('Auto-Wake', style: UG.sans(size: 13, weight: FontWeight.w600)),
-                      Text('Start on app open', style: UG.sans(size: 11.5, color: UG.textSecondary)),
-                    ],
-                  ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 90),
+              child: SingleChildScrollView(
+                child: SelectableText(
+                  c.errorMessage!,
+                  style: UG.mono(size: 11, color: const Color(0xFFFDA4AF), height: 1.35),
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: SurfaceCard(
-                  onTap: () => c.saveSettings(c.settings.copyWith(autoStopOnLeave: !c.settings.autoStopOnLeave)),
-                  padding: const EdgeInsets.all(13),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.power_settings_new_rounded,
-                            size: 17,
-                            color: c.settings.autoStopOnLeave ? UG.live : UG.textMuted,
-                          ),
-                          const Spacer(),
-                          Text(
-                            c.settings.autoStopOnLeave ? 'ON' : 'OFF',
-                            style: UG.mono(
-                              size: 10.5,
-                              color: c.settings.autoStopOnLeave ? UG.live : UG.textMuted,
-                              weight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text('Auto-Stop', style: UG.sans(size: 13, weight: FontWeight.w600)),
-                      Text('Stop when I leave', style: UG.sans(size: 11.5, color: UG.textSecondary)),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          SurfaceCard(
-            onTap: widget.onOpenSettings,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                const Icon(Icons.tune_rounded, size: 18, color: UG.textSecondary),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Switch model, context window, or connect manually',
-                    style: UG.sans(size: 12.8, color: UG.textSecondary),
-                  ),
-                ),
-                const Icon(Icons.chevron_right_rounded, size: 18, color: UG.textMuted),
-              ],
             ),
+          ),
+          const SizedBox(width: 8),
+          GestureDetector(
+            onTap: c.wakeAgent,
+            child: Text('Retry', style: UG.sans(size: 12, color: UG.textPrimary, weight: FontWeight.w600)),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildBootTimeline(AppController c) {
-    final stage = c.phase.stageIndex;
-    final steps = [
-      ('Push Worker Kernel', '${c.credentials?.username ?? "kaggle"}/${c.settings.kernelSlug}'),
-      ('Allocate GPU T4 × 2', '2 × 16 GB VRAM · private runtime'),
-      ('Load ${c.settings.activePreset.name}', c.cacheDatasetReady ? 'Reading /kaggle/input cache' : 'Downloading via hf_transfer'),
-      ('Secure Tunnel Handshake', 'Encrypted URL & agent runtime'),
-    ];
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(18, 22, 18, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SurfaceCard(
-            padding: const EdgeInsets.all(18),
-            radius: 16,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    StatusDot(phase: c.phase, size: 10),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(c.phase.label, style: UG.display(size: 18)),
-                    ),
-                    MetaChip(
-                      text: '${c.bootElapsedSec}s',
-                      icon: Icons.timer_outlined,
-                      color: UG.warn,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(c.statusMessage, style: UG.sans(size: 12.8, color: UG.textSecondary)),
-                const SizedBox(height: 18),
-                for (int i = 0; i < steps.length; i++) ...[
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: i < stage
-                            ? const Icon(Icons.check_circle_rounded, size: 19, color: UG.live)
-                            : i == stage
-                                ? const Padding(
-                                    padding: EdgeInsets.all(2),
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: UG.accent),
-                                  )
-                                : const Icon(Icons.radio_button_unchecked_rounded, size: 18, color: UG.textMuted),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              steps[i].$1,
-                              style: UG.sans(
-                                size: 13.5,
-                                weight: i == stage ? FontWeight.w600 : FontWeight.w500,
-                                color: i <= stage ? UG.textPrimary : UG.textMuted,
-                              ),
-                            ),
-                            Text(
-                              steps[i].$2,
-                              style: UG.mono(size: 11, color: UG.textSecondary),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (i < steps.length - 1) const SizedBox(height: 12),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0C1016),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: UG.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('LIVE BOOT LOG', style: UG.mono(size: 10.5, color: UG.textMuted, weight: FontWeight.w600)),
-                const SizedBox(height: 8),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 200),
-                  child: SingleChildScrollView(
-                    reverse: true,
-                    child: Text(
-                      c.bootLogs.isEmpty ? 'Waiting for events...' : c.bootLogs.join('\n'),
-                      style: UG.mono(size: 11, color: const Color(0xFF94A3B8), height: 1.45),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextButton.icon(
-            onPressed: c.stopAgent,
-            icon: const Icon(Icons.close_rounded, size: 16, color: UG.textSecondary),
-            label: Text('Cancel', style: UG.sans(size: 13, color: UG.textSecondary)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildEmptyLive(AppController c) {
+  Widget _buildMinimalEmpty(AppController c) {
+    final live = c.phase == RuntimePhase.live;
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            const BrandLogo(size: 54),
-            const SizedBox(height: 14),
-            Text('Agent Ready', style: UG.display(size: 21)),
+            const BrandLogo(size: 48),
+            const SizedBox(height: 16),
+            Text(
+              live ? 'What should we build?' : 'UnGravity',
+              style: UG.display(size: 22, weight: FontWeight.w600),
+            ),
             const SizedBox(height: 6),
             Text(
-              'Running ${c.settings.activePreset.name} inside /kaggle/working/project.\nAsk me to build, edit, run commands, or debug.',
+              live
+                  ? '${c.settings.activePreset.name} · ${c.telemetry?.engine ?? "T4 × 2"} · ${(c.settings.ctxLen ~/ 1024)}K ctx'
+                  : 'Private uncensored agent on Kaggle T4 × 2 (32 GB VRAM)',
               textAlign: TextAlign.center,
-              style: UG.sans(size: 13, color: UG.textSecondary, height: 1.45),
+              style: UG.sans(size: 13.5, color: UG.textSecondary),
             ),
             const SizedBox(height: 22),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              alignment: WrapAlignment.center,
-              children: [
-                _starterCard('Build a FastAPI app', 'Create a clean FastAPI todo API with tests and run pytest.'),
-                _starterCard('Inspect workspace', 'List files in /kaggle/working/project and check Python/Node versions.'),
-                _starterCard('Write a scraper', 'Write a Python script with error handling and test it in bash.'),
+            if (!live) ...[
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    onPressed: c.wakeAgent,
+                    icon: const Icon(Icons.bolt_rounded, size: 18),
+                    label: const Text('Wake GPU'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: UG.whiteBtn,
+                      foregroundColor: const Color(0xFF090A0D),
+                      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                    ),
+                  ),
+                  if (!c.cacheDatasetReady) ...[
+                    const SizedBox(width: 10),
+                    OutlinedButton(
+                      onPressed: c.cacheBuilding ? null : c.buildModelCacheDataset,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: UG.textPrimary,
+                        side: const BorderSide(color: UG.border),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                      ),
+                      child: Text(
+                        c.cacheBuilding ? 'Caching…' : 'Cache CPU',
+                        style: UG.sans(size: 13, weight: FontWeight.w500),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              if (c.cacheBuilding && c.cacheStatusText.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(c.cacheStatusText, style: UG.mono(size: 11, color: UG.textMuted)),
               ],
-            ),
+            ] else ...[
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: [
+                  _ghostPill('List files', () => _send('List files in /kaggle/working/project')),
+                  _ghostPill('Build FastAPI app', () => _send('Create a clean FastAPI todo app with tests and run pytest.')),
+                  _ghostPill('Check GPU', () => _send('Run nvidia-smi and report VRAM usage.')),
+                ],
+              ),
+            ],
           ],
         ),
       ),
     );
   }
 
-  Widget _starterCard(String title, String prompt) {
-    return SurfaceCard(
-      onTap: () => _send(prompt),
-      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
-      color: UG.surface1,
-      radius: 10,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.arrow_outward_rounded, size: 14, color: UG.accent),
-          const SizedBox(width: 6),
-          Text(title, style: UG.sans(size: 12.5, weight: FontWeight.w500)),
-        ],
-      ),
+  Widget _ghostPill(String label, VoidCallback onTap) => InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: UG.surface1,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: UG.border),
+          ),
+          child: Text(label, style: UG.sans(size: 12.8, color: UG.textSecondary)),
+        ),
+      );
+
+  Widget _buildBootView(AppController c) {
+    final stage = c.phase.stageIndex;
+    final steps = [
+      'Push worker to Kaggle',
+      'Allocate GPU T4 × 2 (32 GB)',
+      c.cacheDatasetReady ? 'Load cached GGUF' : 'Download & load GGUF',
+      'Encrypted tunnel handshake',
+    ];
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(18, 28, 18, 16),
+      children: [
+        Row(
+          children: [
+            StatusDot(phase: c.phase, size: 9),
+            const SizedBox(width: 10),
+            Text(c.phase.label, style: UG.display(size: 18)),
+            const Spacer(),
+            Text('${c.bootElapsedSec}s', style: UG.mono(size: 12.5, color: UG.textSecondary)),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(c.statusMessage, style: UG.sans(size: 13.5, color: UG.textSecondary)),
+        const SizedBox(height: 20),
+        for (int i = 0; i < steps.length; i++)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 7),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: i < stage
+                      ? const Icon(Icons.check_circle_rounded, size: 18, color: UG.live)
+                      : i == stage
+                          ? const Padding(
+                              padding: EdgeInsets.all(2),
+                              child: CircularProgressIndicator(strokeWidth: 2, color: UG.accent),
+                            )
+                          : const Icon(Icons.circle_outlined, size: 16, color: UG.textMuted),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  steps[i],
+                  style: UG.sans(
+                    size: 14,
+                    color: i <= stage ? UG.textPrimary : UG.textMuted,
+                    weight: i == stage ? FontWeight.w500 : FontWeight.w400,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 20),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: UG.bgPure,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: UG.border),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 190),
+            child: SingleChildScrollView(
+              reverse: true,
+              child: Text(
+                c.bootLogs.isEmpty ? 'Waiting for Kaggle worker...' : c.bootLogs.join('\n'),
+                style: UG.mono(size: 11, color: UG.textSecondary, height: 1.45),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
-  Widget _buildMessages(AppController c) {
+  Widget _buildThread(AppController c) {
     return ListView.builder(
       controller: _scrollCtrl,
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
       itemCount: c.messages.length,
       itemBuilder: (_, i) {
         final msg = c.messages[i];
@@ -472,63 +486,138 @@ class _AgentTabState extends State<AgentTab> {
           return Align(
             alignment: Alignment.centerRight,
             child: Container(
-              constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.84),
-              margin: const EdgeInsets.only(bottom: 14, top: 4),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.85),
+              margin: const EdgeInsets.only(bottom: 18, top: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: UG.surface3,
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(14),
-                  topRight: Radius.circular(14),
-                  bottomLeft: Radius.circular(14),
-                  bottomRight: Radius.circular(4),
-                ),
+                color: UG.surface2,
+                borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: UG.border),
               ),
-              child: SelectableText(msg.content, style: UG.sans(size: 14, height: 1.45)),
+              child: SelectableText(msg.content, style: UG.sans(size: 14.2, height: 1.45)),
             ),
           );
         }
 
+        // Compute Antigravity-style file changes summary bar
+        final editTools = msg.tools
+            .where((t) => (t.name == 'write_file' || t.name == 'patch_file') && t.status == ToolStatus.done)
+            .toList();
+        final added = editTools.fold<int>(0, (s, t) => s + t.linesAdded);
+        final removed = editTools.fold<int>(0, (s, t) => s + t.linesRemoved);
+        final runningCount = msg.tools.where((t) => t.status == ToolStatus.running).length;
+
         return Padding(
-          padding: const EdgeInsets.only(bottom: 18),
+          padding: const EdgeInsets.only(bottom: 22),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  const BrandLogo(size: 20, rounded: true),
-                  const SizedBox(width: 7),
-                  Text('UnGravity', style: UG.sans(size: 12, weight: FontWeight.w600, color: UG.textSecondary)),
-                  if (msg.streaming) ...[
-                    const SizedBox(width: 8),
-                    const SizedBox(
-                      width: 11,
-                      height: 11,
-                      child: CircularProgressIndicator(strokeWidth: 1.6, color: UG.accent),
-                    ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 8),
-              if (msg.tools.isNotEmpty) ...[
-                for (final t in msg.tools) ToolExecutionCard(tool: t),
-                const SizedBox(height: 6),
-              ],
+              // Subtle tool cards above text
+              for (final t in msg.tools) ToolExecutionCard(tool: t),
               if (msg.content.isNotEmpty)
-                RichAgentText(text: msg.content, streaming: msg.streaming)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: RichAgentText(text: msg.content, streaming: msg.streaming),
+                )
               else if (msg.streaming && msg.tools.isEmpty)
-                Text('Thinking...', style: UG.mono(size: 12, color: UG.textMuted)),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Text('Thinking…', style: UG.sans(size: 13.5, color: UG.textMuted)),
+                ),
+
               if (msg.error != null) ...[
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
                     color: UG.dangerSoft,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: UG.danger.withValues(alpha: 0.3)),
                   ),
-                  child: Text(msg.error!, style: UG.mono(size: 11.5, color: const Color(0xFFFDA4AF))),
+                  child: SelectableText(msg.error!, style: UG.mono(size: 11.5, color: const Color(0xFFFDA4AF))),
+                ),
+              ],
+
+              // Signature Antigravity "N files changed +A -R › [Review]" bar!
+              if (editTools.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: UG.surface1,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: UG.border),
+                  ),
+                  child: Row(
+                    children: [
+                      Text(
+                        '${editTools.length} ${editTools.length == 1 ? "file" : "files"} changed',
+                        style: UG.sans(size: 13, color: UG.textSecondary, weight: FontWeight.w500),
+                      ),
+                      const SizedBox(width: 8),
+                      if (added > 0)
+                        Text('+$added', style: UG.mono(size: 12, color: UG.diffAdd, weight: FontWeight.w500)),
+                      if (added > 0 && removed > 0) const SizedBox(width: 5),
+                      if (removed > 0)
+                        Text('-$removed', style: UG.mono(size: 12, color: UG.diffDel, weight: FontWeight.w500)),
+                      const Spacer(),
+                      InkWell(
+                        onTap: widget.onOpenFiles,
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: UG.surface2,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: UG.border),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.description_outlined, size: 13, color: UG.textPrimary),
+                              const SizedBox(width: 5),
+                              Text('Review', style: UG.sans(size: 12, color: UG.textPrimary, weight: FontWeight.w500)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+
+              if (runningCount > 0) ...[
+                const SizedBox(height: 10),
+                Text(
+                  '$runningCount task running',
+                  style: UG.sans(size: 12.8, color: UG.textSecondary),
+                ),
+              ],
+
+              // Minimal action row (Copy · Timestamp)
+              if (!msg.streaming) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    InkWell(
+                      onTap: () {
+                        Clipboard.setData(ClipboardData(text: msg.content));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Copied response')),
+                        );
+                      },
+                      borderRadius: BorderRadius.circular(6),
+                      child: const Padding(
+                        padding: EdgeInsets.all(4),
+                        child: Icon(Icons.copy_rounded, size: 15, color: UG.textMuted),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      _relativeTime(msg.timestamp),
+                      style: UG.sans(size: 12, color: UG.textMuted),
+                    ),
+                  ],
                 ),
               ],
             ],
@@ -538,110 +627,146 @@ class _AgentTabState extends State<AgentTab> {
     );
   }
 
-  Widget _buildComposer(AppController c) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-      decoration: const BoxDecoration(
-        color: UG.surface1,
-        border: Border(top: BorderSide(color: UG.borderSubtle, width: 1)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Row(
+  /// Signature Antigravity floating rounded dark composer pill.
+  Widget _buildFloatingComposer(AppController c) {
+    final live = c.phase == RuntimePhase.live;
+    final busy = c.isGenerating;
+    final modelShort = c.settings.activePreset.name;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+      child: Container(
+        decoration: BoxDecoration(
+          color: UG.composerBg,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: UG.border, width: 1),
+        ),
+        padding: const EdgeInsets.fromLTRB(16, 12, 10, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _promptCtrl,
+              minLines: 1,
+              maxLines: 5,
+              style: UG.sans(size: 14.8, color: UG.textPrimary),
+              textInputAction: TextInputAction.newline,
+              onSubmitted: (_) => _send(),
+              decoration: InputDecoration(
+                isDense: true,
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: const EdgeInsets.only(bottom: 10),
+                hintText: live
+                    ? 'Ask anything, @ to mention, / for actions'
+                    : 'Tap the button to wake Kaggle T4 × 2…',
+                hintStyle: UG.sans(size: 14.8, color: UG.textMuted),
+              ),
+            ),
+            Row(
               children: [
-                for (final qp in _quickPrompts)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: InkWell(
-                      onTap: () {
-                        _promptCtrl.text = qp.$2;
-                        _promptCtrl.selection = TextSelection.fromPosition(
-                          TextPosition(offset: _promptCtrl.text.length),
-                        );
-                      },
-                      borderRadius: BorderRadius.circular(7),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: UG.surface2,
-                          borderRadius: BorderRadius.circular(7),
-                          border: Border.all(color: UG.border),
-                        ),
-                        child: Text(qp.$1, style: UG.mono(size: 11, color: UG.accent)),
+                // + Quick Actions
+                InkWell(
+                  onTap: _openQuickActions,
+                  borderRadius: BorderRadius.circular(18),
+                  child: const Padding(
+                    padding: EdgeInsets.all(6),
+                    child: Icon(Icons.add_rounded, size: 21, color: UG.textSecondary),
+                  ),
+                ),
+                const SizedBox(width: 2),
+                // Sparkle + Model Picker Dropdown
+                Flexible(
+                  child: InkWell(
+                    onTap: _openModelPicker,
+                    borderRadius: BorderRadius.circular(10),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.auto_awesome_rounded, size: 14, color: UG.accent),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              modelShort,
+                              overflow: TextOverflow.ellipsis,
+                              style: UG.sans(size: 12.8, color: UG.textSecondary, weight: FontWeight.w500),
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: UG.textMuted),
+                        ],
                       ),
                     ),
                   ),
-                if (c.messages.isNotEmpty)
-                  InkWell(
-                    onTap: c.clearChat,
-                    borderRadius: BorderRadius.circular(7),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: UG.surface2,
-                        borderRadius: BorderRadius.circular(7),
-                        border: Border.all(color: UG.border),
-                      ),
-                      child: Text('Clear', style: UG.mono(size: 11, color: UG.textMuted)),
+                ),
+                const Spacer(),
+                // Shield / Auto-Stop toggle
+                InkWell(
+                  onTap: () {
+                    final next = !c.settings.autoStopOnLeave;
+                    c.saveSettings(c.settings.copyWith(autoStopOnLeave: next));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(next ? 'Auto-Stop ON (${c.settings.idleStopSec}s idle)' : 'Auto-Stop OFF')),
+                    );
+                  },
+                  borderRadius: BorderRadius.circular(18),
+                  child: Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: Icon(
+                      c.settings.autoStopOnLeave ? Icons.verified_user_outlined : Icons.gpp_maybe_outlined,
+                      size: 18.5,
+                      color: c.settings.autoStopOnLeave ? UG.textSecondary : UG.warn,
                     ),
                   ),
+                ),
+                // Console shortcut
+                InkWell(
+                  onTap: widget.onOpenConsole,
+                  borderRadius: BorderRadius.circular(18),
+                  child: const Padding(
+                    padding: EdgeInsets.all(6),
+                    child: Icon(Icons.terminal_rounded, size: 19, color: UG.textSecondary),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                // Signature White Circular Action Button
+                GestureDetector(
+                  onTap: () {
+                    if (busy) {
+                      c.stopGeneration();
+                    } else if (live) {
+                      _send();
+                    } else if (!c.phase.isBusy) {
+                      c.wakeAgent();
+                    }
+                  },
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: busy ? UG.danger : UG.whiteBtn,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      busy
+                          ? Icons.stop_rounded
+                          : live
+                              ? Icons.arrow_upward_rounded
+                              : Icons.bolt_rounded,
+                      size: 19,
+                      color: busy ? Colors.white : const Color(0xFF090A0D),
+                    ),
+                  ),
+                ),
               ],
             ),
-          ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _promptCtrl,
-                  minLines: 1,
-                  maxLines: 5,
-                  style: UG.sans(size: 14),
-                  textInputAction: TextInputAction.newline,
-                  decoration: InputDecoration(
-                    hintText: 'Ask UnGravity to code, edit, or run commands...',
-                    fillColor: UG.surface2,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: UG.border),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: UG.border),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: UG.accent, width: 1.2),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              SizedBox(
-                width: 44,
-                height: 44,
-                child: FilledButton(
-                  onPressed: c.isGenerating ? c.stopGeneration : _send,
-                  style: FilledButton.styleFrom(
-                    padding: EdgeInsets.zero,
-                    backgroundColor: c.isGenerating ? UG.danger : UG.accent,
-                    foregroundColor: c.isGenerating ? Colors.white : const Color(0xFF04131E),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
-                  ),
-                  child: Icon(
-                    c.isGenerating ? Icons.stop_rounded : Icons.arrow_upward_rounded,
-                    size: 21,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

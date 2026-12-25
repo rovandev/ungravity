@@ -3,7 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/ungravity_theme.dart';
 
-/// Lightweight, zero-jank streaming Markdown + syntax-highlighted code block renderer.
+/// Authentic Antigravity-style full-bleed Markdown, inline code chips, numbered lists,
+/// and syntax/diff code blocks with copy button.
 class RichAgentText extends StatelessWidget {
   final String text;
   final bool streaming;
@@ -23,7 +24,7 @@ class RichAgentText extends StatelessWidget {
         for (int i = 0; i < segments.length; i++) ...[
           if (segments[i].isCode)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
+              padding: const EdgeInsets.symmetric(vertical: 10),
               child: CodeBlockCard(
                 language: segments[i].lang,
                 code: segments[i].content,
@@ -99,76 +100,114 @@ class _ProseBlock extends StatelessWidget {
     final trimmed = line.trimLeft();
     if (trimmed.startsWith('### ')) {
       return Padding(
-        padding: const EdgeInsets.only(top: 10, bottom: 3),
+        padding: const EdgeInsets.only(top: 12, bottom: 4),
         child: Text(
           trimmed.substring(4),
-          style: UG.display(size: 15, weight: FontWeight.w600, color: UG.textPrimary),
+          style: UG.display(size: 15.5, weight: FontWeight.w600, color: UG.textPrimary),
         ),
       );
     }
     if (trimmed.startsWith('## ')) {
       return Padding(
-        padding: const EdgeInsets.only(top: 12, bottom: 4),
+        padding: const EdgeInsets.only(top: 14, bottom: 5),
         child: Text(
           trimmed.substring(3),
-          style: UG.display(size: 16.5, weight: FontWeight.w700, color: UG.textPrimary),
+          style: UG.display(size: 17, weight: FontWeight.w700, color: UG.textPrimary),
         ),
       );
     }
     if (trimmed.startsWith('# ')) {
       return Padding(
-        padding: const EdgeInsets.only(top: 12, bottom: 4),
+        padding: const EdgeInsets.only(top: 14, bottom: 6),
         child: Text(
           trimmed.substring(2),
-          style: UG.display(size: 18, weight: FontWeight.w700, color: UG.textPrimary),
+          style: UG.display(size: 19, weight: FontWeight.w700, color: UG.textPrimary),
+        ),
+      );
+    }
+
+    final numMatch = RegExp(r'^(\d+\.)\s+(.*)$').firstMatch(trimmed);
+    if (numMatch != null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 3, bottom: 3),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 24,
+              child: Text(
+                numMatch.group(1)!,
+                style: UG.sans(size: 14.5, color: UG.textSecondary, height: 1.55),
+              ),
+            ),
+            Expanded(
+              child: SelectableText.rich(
+                TextSpan(
+                  children: [
+                    ..._parseInline(numMatch.group(2)!),
+                    if (trailingCursor) _cursorSpan(),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       );
     }
 
     final isBullet = trimmed.startsWith('- ') || trimmed.startsWith('* ');
-    final content = isBullet ? trimmed.substring(2) : line;
-
-    final span = TextSpan(
-      children: [
-        ..._parseInline(content),
-        if (trailingCursor)
-          const TextSpan(
-            text: ' ▍',
-            style: TextStyle(color: UG.accent, fontWeight: FontWeight.w700),
-          ),
-      ],
-    );
-
     if (isBullet) {
       return Padding(
-        padding: const EdgeInsets.only(left: 4, top: 2, bottom: 2),
+        padding: const EdgeInsets.only(left: 4, top: 2.5, bottom: 2.5),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Padding(
-              padding: EdgeInsets.only(top: 7, right: 8),
-              child: CircleAvatar(radius: 2.2, backgroundColor: UG.accent),
+              padding: EdgeInsets.only(top: 8.5, right: 10),
+              child: CircleAvatar(radius: 2.3, backgroundColor: UG.textSecondary),
             ),
-            Expanded(child: SelectableText.rich(span)),
+            Expanded(
+              child: SelectableText.rich(
+                TextSpan(
+                  children: [
+                    ..._parseInline(trimmed.substring(2)),
+                    if (trailingCursor) _cursorSpan(),
+                  ],
+                ),
+              ),
+            ),
           ],
         ),
       );
     }
+
     return Padding(
-      padding: EdgeInsets.symmetric(vertical: line.trim().isEmpty ? 3 : 1.5),
-      child: SelectableText.rich(span),
+      padding: EdgeInsets.symmetric(vertical: line.trim().isEmpty ? 4 : 2),
+      child: SelectableText.rich(
+        TextSpan(
+          children: [
+            ..._parseInline(line),
+            if (trailingCursor) _cursorSpan(),
+          ],
+        ),
+      ),
     );
   }
 
+  TextSpan _cursorSpan() => const TextSpan(
+        text: ' ▍',
+        style: TextStyle(color: UG.accent, fontWeight: FontWeight.w700),
+      );
+
   List<InlineSpan> _parseInline(String input) {
     final spans = <InlineSpan>[];
-    final re = RegExp(r'(`[^`]+`|\*\*[^*]+\*\*)');
+    final re = RegExp(r'(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)');
     var last = 0;
     for (final m in re.allMatches(input)) {
       if (m.start > last) {
         spans.add(TextSpan(
           text: input.substring(last, m.start),
-          style: UG.sans(size: 14, color: UG.textPrimary, height: 1.5),
+          style: UG.sans(size: 14.5, color: UG.textPrimary, height: 1.55),
         ));
       }
       final tok = m.group(0)!;
@@ -176,22 +215,30 @@ class _ProseBlock extends StatelessWidget {
         spans.add(WidgetSpan(
           alignment: PlaceholderAlignment.middle,
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            margin: const EdgeInsets.symmetric(horizontal: 1),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
             decoration: BoxDecoration(
-              color: UG.surface3,
+              color: UG.codeInlineBg,
               borderRadius: BorderRadius.circular(5),
-              border: Border.all(color: UG.border, width: 0.8),
+              border: Border.all(color: UG.border, width: 0.7),
             ),
             child: Text(
               tok.substring(1, tok.length - 1),
-              style: UG.mono(size: 12, color: UG.accent, height: 1.2),
+              style: UG.mono(size: 12.2, color: UG.inlineCodeText, height: 1.15),
             ),
           ),
         ));
-      } else {
+      } else if (tok.startsWith('**')) {
         spans.add(TextSpan(
           text: tok.substring(2, tok.length - 2),
-          style: UG.sans(size: 14, color: UG.textPrimary, weight: FontWeight.w600, height: 1.5),
+          style: UG.sans(size: 14.5, color: Colors.white, weight: FontWeight.w600, height: 1.55),
+        ));
+      } else {
+        spans.add(TextSpan(
+          text: tok.substring(1, tok.length - 1),
+          style: UG.sans(size: 14.5, color: UG.textPrimary, height: 1.55).copyWith(
+            fontStyle: FontStyle.italic,
+          ),
         ));
       }
       last = m.end;
@@ -199,7 +246,7 @@ class _ProseBlock extends StatelessWidget {
     if (last < input.length) {
       spans.add(TextSpan(
         text: input.substring(last),
-        style: UG.sans(size: 14, color: UG.textPrimary, height: 1.5),
+        style: UG.sans(size: 14.5, color: UG.textPrimary, height: 1.55),
       ));
     }
     return spans;
@@ -235,7 +282,7 @@ class _CodeBlockCardState extends State<CodeBlockCard> {
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        color: const Color(0xFF0C1016),
+        color: UG.bgPure,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: UG.border, width: 1),
       ),
@@ -246,7 +293,7 @@ class _CodeBlockCardState extends State<CodeBlockCard> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
             decoration: const BoxDecoration(
-              color: UG.surface2,
+              color: UG.surface1,
               border: Border(bottom: BorderSide(color: UG.borderSubtle, width: 1)),
             ),
             child: Row(
@@ -295,18 +342,18 @@ class _CodeBlockCardState extends State<CodeBlockCard> {
                       for (final l in lines)
                         Container(
                           color: l.startsWith('+')
-                              ? UG.live.withValues(alpha: 0.12)
+                              ? UG.diffAdd.withValues(alpha: 0.12)
                               : l.startsWith('-')
-                                  ? UG.danger.withValues(alpha: 0.12)
+                                  ? UG.diffDel.withValues(alpha: 0.12)
                                   : Colors.transparent,
                           child: Text(
                             l.isEmpty ? ' ' : l,
                             style: UG.mono(
                               size: 12,
                               color: l.startsWith('+')
-                                  ? const Color(0xFF86EFAC)
+                                  ? UG.diffAdd
                                   : l.startsWith('-')
-                                      ? const Color(0xFFFDA4AF)
+                                      ? UG.diffDel
                                       : UG.textPrimary,
                             ),
                           ),
@@ -315,7 +362,7 @@ class _CodeBlockCardState extends State<CodeBlockCard> {
                   )
                 : SelectableText(
                     widget.code,
-                    style: UG.mono(size: 12, color: const Color(0xFFE2E8F0), height: 1.5),
+                    style: UG.mono(size: 12, color: const Color(0xFFE5E7EB), height: 1.5),
                   ),
           ),
         ],

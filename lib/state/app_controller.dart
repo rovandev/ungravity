@@ -15,6 +15,7 @@ class AppController extends ChangeNotifier {
   static const _kCredsKey = 'ungravity_kaggle_creds';
   static const _kSettingsKey = 'ungravity_settings';
   static const _kLastSessionKey = 'ungravity_active_session';
+  static const _kSessionsKey = 'ungravity_chat_sessions';
 
   final FlutterSecureStorage _secure = const FlutterSecureStorage();
   final KaggleApi _kaggle = KaggleApi();
@@ -26,7 +27,7 @@ class AppController extends ChangeNotifier {
   bool cacheDatasetReady = false;
 
   RuntimePhase phase = RuntimePhase.offline;
-  String statusMessage = 'Ready to launch on Kaggle T4 × 2';
+  String statusMessage = 'Ready to wake Kaggle T4 × 2';
   String? errorMessage;
   int bootElapsedSec = 0;
   final List<String> bootLogs = [];
@@ -36,9 +37,21 @@ class AppController extends ChangeNotifier {
   AgentClient? _agent;
   TelemetryData? telemetry;
 
-  // Agent conversation state
-  final List<AgentMessage> messages = [];
+  // Multi-session conversation state (persisted locally!)
+  final List<ChatSession> sessions = [];
+  String activeChatId = '';
   bool isGenerating = false;
+
+  ChatSession get activeSession {
+    final existing = sessions.where((s) => s.id == activeChatId);
+    if (existing.isNotEmpty) return existing.first;
+    final fresh = ChatSession(id: 'c_${DateTime.now().microsecondsSinceEpoch}', title: 'New session');
+    sessions.insert(0, fresh);
+    activeChatId = fresh.id;
+    return fresh;
+  }
+
+  List<AgentMessage> get messages => activeSession.messages;
 
   // Workspace explorer state
   String currentDir = '.';
@@ -65,6 +78,8 @@ class AppController extends ChangeNotifier {
   StreamSubscription<Map<String, dynamic>>? _cacheBeaconSub;
   StreamSubscription<Map<String, dynamic>>? _agentSub;
 
+  String? _activeBeaconTopic;
+  DateTime? _lastLaunchTime;
   bool _appInForeground = true;
 
   Future<void> init() async {
@@ -78,7 +93,25 @@ class AppController extends ChangeNotifier {
       if (credsStr != null && credsStr.isNotEmpty) {
         credentials = KaggleCredentials.fromJson(jsonDecode(credsStr) as Map<String, dynamic>);
       }
-    } catch (_) {}
+      final sessRaw = prefs.getString(_kSessionsKey);
+      if (sessRaw != null && sessRaw.isNotEmpty) {
+        final list = jsonDecode(sessRaw) as List<dynamic>;
+        sessions
+          ..clear()
+          ..addAll(list.map((e) => ChatSession.fromJson(Map<String, dynamic>.from(e as Map))));
+      }
+      if (sessions.isEmpty) {
+        final first = ChatSession(id: 'c_${DateTime.now().microsecondsSinceEpoch}', title: 'New session');
+        sessions.add(first);
+      }
+      activeChatId = sessions.first.id;
+    } catch (_) {
+      if (sessions.isEmpty) {
+        final first = ChatSession(id: 'c_${DateTime.now().microsecondsSinceEpoch}', title: 'New session');
+        sessions.add(first);
+        activeChatId = first.id;
+      }
+    }
 
     initialized = true;
     notifyListeners();
@@ -87,7 +120,6 @@ class AppController extends ChangeNotifier {
       await refreshAccountMeta();
       final reconnected = await _tryReconnectPreviousSession();
       if (!reconnected && settings.autoWakeOnOpen) {
-        // Defer slightly so first frame paints cleanly
         Future.delayed(const Duration(milliseconds: 350), () {
           if (_appInForeground && phase == RuntimePhase.offline) {
             wakeAgent();
@@ -97,7 +129,43 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> _tryPersistSession() async {
+  Future<void> _persistSessions() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final capped = sessions.take(30).map((s) => s.toJson()).toList();
+      await prefs.setString(_kSessionsKey, jsonEncode(capped));
+    } catch (_) {}
+  }
+
+  void newSession() {
+    final fresh = ChatSession(
+      id: 'c_${DateTime.now().microsecondsSinceEpoch}',
+      title: 'New session',
+    );
+    sessions.insert(0, fresh);
+    activeChatId = fresh.id;
+    notifyListeners();
+    unawaited(_persistSessions());
+  }
+
+  void selectSession(String id) {
+    if (activeChatId == id) return;
+    activeChatId = id;
+    notifyListeners();
+  }
+
+  void deleteSession(String id) {
+    sessions.removeWhere((s) => s.id == id);
+    if (sessions.isEmpty) {
+      newSession();
+      return;
+    }
+    if (activeChatId == id) activeChatId = sessions.first.id;
+    notifyListeners();
+    unawaited(_persistSessions());
+  }
+
+  Future<void> _tryPersistActiveConnection() async {
     final prefs = await SharedPreferences.getInstance();
     if (activeTunnelUrl != null && activeSessionToken != null) {
       await prefs.setString(
@@ -110,7 +178,6 @@ class AppController extends ChangeNotifier {
   }
 
   Future<bool> _tryReconnectPreviousSession() async {
-    // Prefer manual override if configured
     if (settings.manualTunnelUrl.trim().isNotEmpty &&
         settings.manualSessionToken.trim().isNotEmpty) {
       return _connectToTunnel(
@@ -166,7 +233,7 @@ class AppController extends ChangeNotifier {
     phase = RuntimePhase.offline;
     statusMessage = 'Not bound';
     await _secure.delete(key: _kCredsKey);
-    await _tryPersistSession();
+    await _tryPersistActiveConnection();
     notifyListeners();
   }
 
@@ -192,10 +259,66 @@ class AppController extends ChangeNotifier {
     final stamp =
         '${ts.hour.toString().padLeft(2, '0')}:${ts.minute.toString().padLeft(2, '0')}:${ts.second.toString().padLeft(2, '0')}';
     bootLogs.add('[$stamp] $line');
-    if (bootLogs.length > 60) {
-      bootLogs.removeAt(0);
-    }
+    if (bootLogs.length > 80) bootLogs.removeAt(0);
     notifyListeners();
+  }
+
+  void _listenToBeacon(String topic, String sessionToken, DateTime since) {
+    _beaconSub?.cancel();
+    _activeBeaconTopic = topic;
+    _lastLaunchTime = since;
+    _beaconSub = _kaggle
+        .watchBeacons(topic: topic, sessionToken: sessionToken, since: since)
+        .listen(
+      (event) async {
+        final ev = (event['event'] ?? '').toString();
+        if (ev == 'status') {
+          final p = (event['phase'] ?? '').toString();
+          final msg = (event['message'] ?? '').toString();
+          if (p == 'booting') phase = RuntimePhase.bootingVm;
+          if (p == 'loading_model') phase = RuntimePhase.loadingModel;
+          if (p == 'opening_tunnel') phase = RuntimePhase.openingTunnel;
+          if (msg.isNotEmpty) {
+            statusMessage = msg;
+            _addBootLog(msg);
+          }
+          notifyListeners();
+        } else if (ev == 'ready') {
+          final url = (event['url'] ?? '').toString();
+          if (url.isNotEmpty) {
+            _addBootLog('Tunnel ready (${event['engine'] ?? 'llm'}): $url');
+            await _connectToTunnel(url, sessionToken);
+          }
+        } else if (ev == 'error') {
+          _bootTimer?.cancel();
+          _statusPollTimer?.cancel();
+          phase = RuntimePhase.error;
+          errorMessage = (event['message'] ?? 'Unknown worker error').toString();
+          statusMessage = 'Worker error';
+          _addBootLog('ERROR: $errorMessage');
+          notifyListeners();
+        } else if (ev == 'stopped') {
+          _handleDisconnected('Auto-stopped (${event['reason'] ?? 'idle'}).');
+        }
+      },
+      onError: (err) {
+        if (!phase.isBusy) return;
+        _addBootLog('Reconnecting beacon stream...');
+        Future.delayed(const Duration(seconds: 3), () {
+          if (phase.isBusy && _activeBeaconTopic == topic && _lastLaunchTime != null) {
+            _listenToBeacon(topic, sessionToken, _lastLaunchTime!);
+          }
+        });
+      },
+      onDone: () {
+        if (!phase.isBusy) return;
+        Future.delayed(const Duration(seconds: 2), () {
+          if (phase.isBusy && _activeBeaconTopic == topic && _lastLaunchTime != null) {
+            _listenToBeacon(topic, sessionToken, _lastLaunchTime!);
+          }
+        });
+      },
+    );
   }
 
   /// Auto-creates/updates the private Kaggle GPU script & starts the agent runtime.
@@ -210,7 +333,7 @@ class AppController extends ChangeNotifier {
 
     final preset = settings.activePreset;
     if (preset.repoId.isEmpty || preset.filename.isEmpty) {
-      errorMessage = 'Please configure a valid Hugging Face repo & GGUF filename in Settings.';
+      errorMessage = 'Set a valid Hugging Face repo & GGUF filename in Runtime settings.';
       phase = RuntimePhase.error;
       notifyListeners();
       return;
@@ -222,7 +345,7 @@ class AppController extends ChangeNotifier {
     bootElapsedSec = 0;
     errorMessage = null;
     phase = RuntimePhase.pushingKernel;
-    statusMessage = 'Pushing private worker to ${creds.username}/${settings.kernelSlug}...';
+    statusMessage = 'Pushing worker to ${creds.username}/${settings.kernelSlug}...';
     _addBootLog(statusMessage);
     notifyListeners();
 
@@ -239,8 +362,8 @@ class AppController extends ChangeNotifier {
     cacheDatasetReady = hasCache;
     final datasets = hasCache ? ['${creds.username}/${settings.cacheDatasetSlug}'] : <String>[];
     _addBootLog(hasCache
-        ? 'Found private cache dataset: ${creds.username}/${settings.cacheDatasetSlug} (~45s boot)'
-        : 'No cache dataset yet — worker will download GGUF via hf_transfer (~2-4m)');
+        ? 'Cache found: ${creds.username}/${settings.cacheDatasetSlug} (~45s boot)'
+        : 'No cache dataset — will download GGUF via hf_transfer');
 
     final script = KaggleWorkerScript.buildAgentWorker(
       repoId: preset.repoId,
@@ -268,8 +391,8 @@ class AppController extends ChangeNotifier {
         datasetDataSources: datasets,
       );
       phase = RuntimePhase.queued;
-      statusMessage = 'Waiting for Kaggle GPU T4 × 2 allocation...';
-      _addBootLog('Kernel pushed successfully. Waiting for GPU...');
+      statusMessage = 'Waiting for Kaggle GPU T4 × 2...';
+      _addBootLog('Kernel pushed. Waiting for GPU allocation...');
       notifyListeners();
     } catch (e) {
       _bootTimer?.cancel();
@@ -281,46 +404,8 @@ class AppController extends ChangeNotifier {
       return;
     }
 
-    // Listen to encrypted ntfy beacon stream for live tunnel URL
-    _beaconSub = _kaggle
-        .watchBeacons(topic: beaconTopic, sessionToken: sessionToken, since: launchTime)
-        .listen(
-      (event) async {
-        final ev = (event['event'] ?? '').toString();
-        if (ev == 'status') {
-          final p = (event['phase'] ?? '').toString();
-          final msg = (event['message'] ?? '').toString();
-          if (p == 'booting') phase = RuntimePhase.bootingVm;
-          if (p == 'loading_model') phase = RuntimePhase.loadingModel;
-          if (p == 'opening_tunnel') phase = RuntimePhase.openingTunnel;
-          if (msg.isNotEmpty) {
-            statusMessage = msg;
-            _addBootLog(msg);
-          }
-          notifyListeners();
-        } else if (ev == 'ready') {
-          final url = (event['url'] ?? '').toString();
-          if (url.isNotEmpty) {
-            _addBootLog('Encrypted tunnel ready: $url');
-            await _connectToTunnel(url, sessionToken);
-          }
-        } else if (ev == 'error') {
-          _bootTimer?.cancel();
-          phase = RuntimePhase.error;
-          errorMessage = (event['message'] ?? 'Unknown worker error').toString();
-          statusMessage = 'Worker error';
-          _addBootLog('WORKER ERROR: $errorMessage');
-          notifyListeners();
-        } else if (ev == 'stopped') {
-          _handleDisconnected('Agent auto-stopped (${event['reason'] ?? 'idle'}).');
-        }
-      },
-      onError: (err) {
-        _addBootLog('Beacon stream reconnecting... ($err)');
-      },
-    );
+    _listenToBeacon(beaconTopic, sessionToken, launchTime);
 
-    // Parallel poll of official Kaggle kernel status endpoint
     _statusPollTimer = Timer.periodic(const Duration(seconds: 7), (_) async {
       if (!phase.isBusy) {
         _statusPollTimer?.cancel();
@@ -333,7 +418,7 @@ class AppController extends ChangeNotifier {
         notifyListeners();
       } else if (st.status == 'running' && phase == RuntimePhase.queued) {
         phase = RuntimePhase.bootingVm;
-        statusMessage = 'GPU allocated — setting up runtime...';
+        statusMessage = 'GPU allocated — installing runtime...';
         _addBootLog('Kaggle status: RUNNING');
         notifyListeners();
       } else if (st.status == 'error' || st.status == 'cancel_acknowledged') {
@@ -343,7 +428,7 @@ class AppController extends ChangeNotifier {
         phase = RuntimePhase.error;
         errorMessage = st.failureMessage.isNotEmpty
             ? st.failureMessage
-            : 'Kaggle kernel stopped with status: ${st.status}';
+            : 'Kaggle kernel stopped (${st.status}).';
         statusMessage = 'Kernel stopped';
         _addBootLog('Kaggle status: ${st.status} ${st.failureMessage}');
         notifyListeners();
@@ -360,11 +445,11 @@ class AppController extends ChangeNotifier {
       activeSessionToken = token;
       telemetry = health;
       phase = RuntimePhase.live;
-      statusMessage = 'Connected · ${health.cached ? "Cached" : "Downloaded"}';
+      statusMessage = '${health.engine} · ${health.cached ? "Cached" : "Live"}';
       errorMessage = null;
       _bootTimer?.cancel();
       _statusPollTimer?.cancel();
-      await _tryPersistSession();
+      await _tryPersistActiveConnection();
       _startLiveTimers();
       notifyListeners();
       unawaited(loadFiles('.'));
@@ -382,18 +467,17 @@ class AppController extends ChangeNotifier {
   Future<bool> connectManual(String url, String token) async {
     if (url.trim().isEmpty || token.trim().isEmpty) return false;
     phase = RuntimePhase.openingTunnel;
-    statusMessage = 'Connecting to tunnel...';
+    statusMessage = 'Connecting...';
     notifyListeners();
     return _connectToTunnel(url.trim(), token.trim());
   }
 
-  /// Called immediately when user taps "Stop GPU".
   Future<void> stopAgent() async {
     final client = _agent;
     phase = RuntimePhase.stopping;
     statusMessage = isGenerating
-        ? 'Waiting for current response to finish before stopping...'
-        : 'Shutting down Kaggle GPU...';
+        ? 'Finishing current response before stopping...'
+        : 'Shutting down GPU...';
     notifyListeners();
     if (client != null) {
       try {
@@ -401,13 +485,14 @@ class AppController extends ChangeNotifier {
       } catch (_) {}
     }
     if (!isGenerating) {
-      _handleDisconnected('Stopped by user.');
+      _handleDisconnected('Stopped.');
     }
   }
 
   void _handleDisconnected(String msg) {
     _stopTimers();
     _beaconSub?.cancel();
+    _activeBeaconTopic = null;
     _agent = null;
     activeTunnelUrl = null;
     activeSessionToken = null;
@@ -415,7 +500,7 @@ class AppController extends ChangeNotifier {
     isGenerating = false;
     phase = RuntimePhase.offline;
     statusMessage = msg;
-    unawaited(_tryPersistSession());
+    unawaited(_tryPersistActiveConnection());
     unawaited(refreshAccountMeta());
     notifyListeners();
   }
@@ -424,7 +509,6 @@ class AppController extends ChangeNotifier {
     _heartbeatTimer?.cancel();
     _healthTimer?.cancel();
 
-    // Send heartbeat every 12s while app is in foreground
     _heartbeatTimer = Timer.periodic(const Duration(seconds: 12), (_) async {
       if (!_appInForeground || _agent == null) return;
       try {
@@ -432,7 +516,6 @@ class AppController extends ChangeNotifier {
       } catch (_) {}
     });
 
-    // Poll telemetry every 6s while in foreground
     _healthTimer = Timer.periodic(const Duration(seconds: 6), (_) async {
       if (!_appInForeground || _agent == null) return;
       try {
@@ -453,9 +536,6 @@ class AppController extends ChangeNotifier {
     _bootTimer?.cancel();
   }
 
-  /// Wired to Android WidgetsBindingObserver lifecycle events.
-  /// When user leaves the app: stops heartbeats so the Kaggle watchdog waits for any
-  /// in-flight response to finish, saves workspace, and shuts down GPU automatically.
   void onLifecycleChanged(bool isForeground) {
     _appInForeground = isForeground;
     if (!isForeground) {
@@ -467,15 +547,10 @@ class AppController extends ChangeNotifier {
       if (_agent != null && phase == RuntimePhase.live) {
         unawaited(_agent!.sendHeartbeat().catchError((_) {}));
         _startLiveTimers();
-      } else if (phase == RuntimePhase.offline &&
-          credentials != null &&
-          settings.autoWakeOnOpen) {
-        // Don't auto-loop if user just manually stopped; handled on cold start
       }
     }
   }
 
-  /// One-tap CPU kernel (0 GPU quota!) to cache the selected GGUF into a private dataset.
   Future<void> buildModelCacheDataset() async {
     final creds = credentials;
     if (creds == null) return;
@@ -487,7 +562,7 @@ class AppController extends ChangeNotifier {
     }
 
     cacheBuilding = true;
-    cacheStatusText = 'Pushing CPU cache builder (0 GPU quota)...';
+    cacheStatusText = 'Pushing CPU cache builder (0 GPU hrs)...';
     notifyListeners();
 
     final token = 'ugc_${_randomToken(18)}';
@@ -539,12 +614,17 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  // ── Agent Streaming ──
   Future<void> sendPrompt(String prompt) async {
     final trimmed = prompt.trim();
     if (trimmed.isEmpty || _agent == null || isGenerating) return;
 
-    messages.add(AgentMessage(
+    final sess = activeSession;
+    if (sess.messages.isEmpty) {
+      sess.title = trimmed.length > 34 ? '${trimmed.substring(0, 34)}…' : trimmed;
+    }
+    sess.updatedAt = DateTime.now();
+
+    sess.messages.add(AgentMessage(
       id: 'u_${DateTime.now().microsecondsSinceEpoch}',
       role: MessageRole.user,
       content: trimmed,
@@ -556,11 +636,12 @@ class AppController extends ChangeNotifier {
       content: '',
       streaming: true,
     );
-    messages.add(aiMsg);
+    sess.messages.add(aiMsg);
     isGenerating = true;
     notifyListeners();
+    unawaited(_persistSessions());
 
-    final historyPayload = messages
+    final historyPayload = sess.messages
         .where((m) => m != aiMsg && m.error == null)
         .map((m) => {
               'role': m.role == MessageRole.user ? 'user' : 'assistant',
@@ -594,10 +675,10 @@ class AppController extends ChangeNotifier {
           if (found != null) {
             found.output = (event['output'] ?? '').toString();
             found.status = event['ok'] == true ? ToolStatus.done : ToolStatus.failed;
-            found.durationMs =
-                (event['duration_ms'] is num) ? (event['duration_ms'] as num).toInt() : 0;
+            found.durationMs = (event['duration_ms'] is num) ? (event['duration_ms'] as num).toInt() : 0;
+            found.linesAdded = (event['added'] is num) ? (event['added'] as num).toInt() : 0;
+            found.linesRemoved = (event['removed'] is num) ? (event['removed'] as num).toInt() : 0;
           }
-          // Refresh file explorer when agent modifies workspace
           if (found != null && (found.name == 'write_file' || found.name == 'patch_file')) {
             unawaited(loadFiles(currentDir));
           }
@@ -606,6 +687,7 @@ class AppController extends ChangeNotifier {
         } else if (type == 'done') {
           aiMsg.streaming = false;
           isGenerating = false;
+          unawaited(_persistSessions());
           if (phase == RuntimePhase.stopping) {
             _handleDisconnected('Stopped after finishing response.');
             return;
@@ -617,6 +699,7 @@ class AppController extends ChangeNotifier {
         aiMsg.error = e.toString();
         aiMsg.streaming = false;
         isGenerating = false;
+        unawaited(_persistSessions());
         if (phase == RuntimePhase.stopping) {
           _handleDisconnected('Stopped.');
           return;
@@ -626,6 +709,7 @@ class AppController extends ChangeNotifier {
       onDone: () {
         aiMsg.streaming = false;
         isGenerating = false;
+        unawaited(_persistSessions());
         if (phase == RuntimePhase.stopping) {
           _handleDisconnected('Stopped after finishing response.');
           return;
@@ -640,19 +724,19 @@ class AppController extends ChangeNotifier {
       await _agent?.stopGeneration();
     } catch (_) {}
     _agentSub?.cancel();
-    if (messages.isNotEmpty) {
-      messages.last.streaming = false;
-    }
+    if (messages.isNotEmpty) messages.last.streaming = false;
     isGenerating = false;
     notifyListeners();
+    unawaited(_persistSessions());
   }
 
   void clearChat() {
-    messages.clear();
+    activeSession.messages.clear();
+    activeSession.title = 'New session';
     notifyListeners();
+    unawaited(_persistSessions());
   }
 
-  // ── Files ──
   Future<void> loadFiles(String dir) async {
     if (_agent == null) return;
     filesLoading = true;
@@ -709,7 +793,6 @@ class AppController extends ChangeNotifier {
     await loadFiles(currentDir);
   }
 
-  // ── Terminal ──
   Future<void> runShell(String command) async {
     if (_agent == null || command.trim().isEmpty || terminalRunning) return;
     terminalRunning = true;
