@@ -21,6 +21,8 @@ void main() {
     expect(code, contains('watchdog_loop'));
     expect(code, contains('def retry('));
     expect(code, contains('def resumable_download('));
+    expect(code, contains('def wait_for_tunnel_ready('));
+    expect(code, contains('"--protocol", "http2"'));
     expect(code, contains('ug_testtoken123'));
   });
 

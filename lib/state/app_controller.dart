@@ -294,9 +294,14 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<bool> _tryReconnectPreviousSession() async {
+  Future<bool> _tryReconnectPreviousSession({int maxAttempts = 2}) async {
     if (settings.manualTunnelUrl.trim().isNotEmpty && settings.manualSessionToken.trim().isNotEmpty) {
-      return _connectToTunnel(settings.manualTunnelUrl.trim(), settings.manualSessionToken.trim(), silent: true);
+      return _connectToTunnel(
+        settings.manualTunnelUrl.trim(),
+        settings.manualSessionToken.trim(),
+        silent: true,
+        maxAttempts: maxAttempts,
+      );
     }
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -306,7 +311,7 @@ class AppController extends ChangeNotifier {
       final url = (data['url'] ?? '').toString();
       final token = (data['token'] ?? '').toString();
       if (url.isEmpty || token.isEmpty) return false;
-      return await _connectToTunnel(url, token, silent: true);
+      return await _connectToTunnel(url, token, silent: true, maxAttempts: maxAttempts);
     } catch (_) {
       return false;
     }
@@ -506,8 +511,11 @@ class AppController extends ChangeNotifier {
       return;
     }
 
-    // If a notebook is already running/queued from a previous launch, resume watching IT instead of duplicating!
+    // If a live tunnel URL was already received from the running notebook, try reconnecting FIRST
+    // instead of losing a loaded Dual-T4 GPU session to a brief DNS propagation lag!
     if (!forceRestart) {
+      final reconnected = await _tryReconnectPreviousSession(maxAttempts: 3);
+      if (reconnected) return;
       final resumed = await _tryResumeBootJob();
       if (resumed) return;
     }
@@ -593,33 +601,72 @@ class AppController extends ChangeNotifier {
     _startBootStatusPoller(creds);
   }
 
-  Future<bool> _connectToTunnel(String url, String token, {bool silent = false}) async {
-    final client = AgentClient(baseUrl: url, sessionToken: token);
-    try {
-      final health = await client.fetchHealth();
-      _agent = client;
-      activeTunnelUrl = url;
-      activeSessionToken = token;
-      telemetry = health;
-      phase = RuntimePhase.live;
-      statusMessage = '${health.engine} · ${health.cached ? "Cached" : "Live"}';
-      errorMessage = null;
-      _bootTimer?.cancel();
-      _statusPollTimer?.cancel();
-      await _tryPersistActiveConnection();
-      await _saveBootJob(null, null, null);
-      _startLiveTimers();
+  Future<bool> _connectToTunnel(
+    String url,
+    String token, {
+    bool silent = false,
+    int maxAttempts = 12,
+  }) async {
+    // Persist the tunnel immediately so Resume/app restart can retry IT without losing the GPU!
+    activeTunnelUrl = url;
+    activeSessionToken = token;
+    unawaited(_tryPersistActiveConnection());
+
+    if (!silent) {
+      phase = RuntimePhase.openingTunnel;
+      bootProgress = bootProgress < 0.96 ? 0.96 : bootProgress;
       notifyListeners();
-      unawaited(loadFiles('.'));
-      return true;
-    } catch (e) {
-      if (!silent) {
-        errorMessage = 'Could not reach tunnel: $e';
-        phase = RuntimePhase.error;
-        notifyListeners();
-      }
-      return false;
     }
+
+    final client = AgentClient(baseUrl: url, sessionToken: token);
+    Object? lastErr;
+    for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        final health = await client.fetchHealth();
+        _agent?.close();
+        _agent = client;
+        activeTunnelUrl = url;
+        activeSessionToken = token;
+        telemetry = health;
+        phase = RuntimePhase.live;
+        bootProgress = 1.0;
+        statusMessage = '${health.engine} · ${health.cached ? "Cached" : "Live"}';
+        errorMessage = null;
+        _bootTimer?.cancel();
+        _statusPollTimer?.cancel();
+        await _tryPersistActiveConnection();
+        await _saveBootJob(null, null, null);
+        _startLiveTimers();
+        notifyListeners();
+        unawaited(loadFiles('.'));
+        return true;
+      } catch (e) {
+        lastErr = e;
+        if (attempt < maxAttempts) {
+          final isDns = e.toString().contains('Failed host lookup') || e.toString().contains('SocketException');
+          if (!silent) {
+            statusMessage = isDns
+                ? 'Resolving tunnel DNS ($attempt/$maxAttempts)…'
+                : 'Connecting to tunnel ($attempt/$maxAttempts)…';
+            _addBootLog(statusMessage);
+            notifyListeners();
+          }
+          await Future.delayed(Duration(seconds: attempt < 5 ? 2 : 4));
+        }
+      }
+    }
+
+    client.close();
+    if (!silent) {
+      final errStr = lastErr.toString();
+      errorMessage = errStr.contains('Failed host lookup')
+          ? 'Tunnel DNS still unreachable after $maxAttempts attempts ($url). Tap Resume to retry connecting to the running GPU.'
+          : 'Could not reach tunnel: $errStr';
+      phase = RuntimePhase.error;
+      _bootTimer?.cancel();
+      notifyListeners();
+    }
+    return false;
   }
 
   Future<bool> connectManual(String url, String token) async {
@@ -652,6 +699,7 @@ class AppController extends ChangeNotifier {
     _stopTimers();
     _beaconSub?.cancel();
     _activeBeaconTopic = null;
+    _agent?.close();
     _agent = null;
     activeTunnelUrl = null;
     activeSessionToken = null;

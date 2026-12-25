@@ -669,11 +669,25 @@ def build_app():
 
     return app
 
+def wait_for_tunnel_ready(url: str, max_wait: int = 36) -> bool:
+    send_beacon("status", {"message": "Verifying HTTPS tunnel reachability…", "progress": 0.96})
+    req = urllib.request.Request(f"{url}/health", headers={"Authorization": f"Bearer {SESSION_TOKEN}"})
+    deadline = time.time() + max_wait
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                if resp.status == 200:
+                    return True
+        except Exception:
+            pass
+        time.sleep(2.0)
+    return False
+
 def start_cloudflared() -> str:
     STATE["phase"] = "opening_tunnel"
     send_beacon("status", {"message": "Opening encrypted HTTPS tunnel…", "progress": 0.92})
     for attempt in range(3):
-        proc = subprocess.Popen(["/usr/local/bin/cloudflared", "tunnel", "--url", "http://127.0.0.1:9000", "--no-autoupdate"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        proc = subprocess.Popen(["/usr/local/bin/cloudflared", "tunnel", "--url", "http://127.0.0.1:9000", "--protocol", "http2", "--no-autoupdate"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         start = time.time()
         while time.time() - start < 60:
             line = proc.stdout.readline()
@@ -688,7 +702,11 @@ def start_cloudflared() -> str:
                     for _ in p.stdout:
                         pass
                 threading.Thread(target=drain, daemon=True).start()
-                return m.group(0)
+                url = m.group(0)
+                if wait_for_tunnel_ready(url, max_wait=36):
+                    return url
+                log(f"Tunnel {url} captured, DNS still propagating — continuing.")
+                return url
         try:
             proc.terminate()
         except Exception:

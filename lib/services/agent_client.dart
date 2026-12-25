@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 
 import '../models/models.dart';
 
@@ -10,11 +12,88 @@ class AgentClient {
   String sessionToken;
   final http.Client _client;
 
+  static final Map<String, (String ip, DateTime expires)> _dohCache = {};
+
   AgentClient({
     required this.baseUrl,
     required this.sessionToken,
     http.Client? client,
-  }) : _client = client ?? http.Client();
+  }) : _client = client ?? _createResilientClient();
+
+  /// Resolves a hostname via DNS-over-HTTPS (Cloudflare 1.1.1.1, then Google).
+  static Future<String> resolveViaDoH(String host) async {
+    final now = DateTime.now();
+    final cached = _dohCache[host];
+    if (cached != null && cached.$2.isAfter(now)) return cached.$1;
+
+    final c = HttpClient();
+    c.connectionTimeout = const Duration(seconds: 6);
+    try {
+      for (final endpoint in [
+        'https://1.1.1.1/dns-query?name=${Uri.encodeQueryComponent(host)}&type=A',
+        'https://dns.google/resolve?name=${Uri.encodeQueryComponent(host)}&type=A',
+      ]) {
+        try {
+          final req = await c.getUrl(Uri.parse(endpoint));
+          req.headers.set('Accept', 'application/dns-json');
+          final resp = await req.close().timeout(const Duration(seconds: 6));
+          final body = await resp.transform(utf8.decoder).join();
+          if (resp.statusCode != 200) continue;
+          final j = jsonDecode(body) as Map<String, dynamic>;
+          final answers = j['Answer'] as List<dynamic>? ?? const [];
+          for (final a in answers) {
+            if (a is Map && a['type'] == 1 && a['data'] is String) {
+              final ip = (a['data'] as String).trim();
+              if (ip.isNotEmpty) {
+                _dohCache[host] = (ip, now.add(const Duration(minutes: 5)));
+                return ip;
+              }
+            }
+          }
+        } catch (_) {}
+      }
+    } finally {
+      c.close(force: true);
+    }
+    throw SocketException('DoH lookup failed for $host');
+  }
+
+  /// Creates an HTTP client that uses system DNS first, and automatically falls back
+  /// to DoH (1.1.1.1 / dns.google) with full TLS SNI verification if system DNS fails
+  /// (common with freshly created *.trycloudflare.com subdomains on mobile ISPs).
+  static http.Client _createResilientClient() {
+    final hc = HttpClient();
+    hc.connectionTimeout = const Duration(seconds: 10);
+    hc.connectionFactory = (Uri uri, String? proxyHost, int? proxyPort) async {
+      final port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
+      if (proxyHost != null && proxyHost.isNotEmpty) {
+        return Socket.startConnect(proxyHost, proxyPort ?? port);
+      }
+
+      String? targetIp;
+      try {
+        final addrs = await InternetAddress.lookup(uri.host).timeout(const Duration(seconds: 4));
+        if (addrs.isNotEmpty) {
+          targetIp = addrs.first.address;
+        }
+      } catch (_) {
+        // Fall through to DoH below.
+      }
+
+      targetIp ??= await resolveViaDoH(uri.host);
+      final target = InternetAddress(targetIp);
+
+      if (uri.scheme == 'https') {
+        final raw = await Socket.connect(target, port, timeout: const Duration(seconds: 10));
+        final tls = await SecureSocket.secure(raw, host: uri.host);
+        return ConnectionTask.fromSocket(Future.value(tls), () => tls.destroy());
+      }
+      return Socket.startConnect(target, port);
+    };
+    return IOClient(hc);
+  }
+
+  void close() => _client.close();
 
   String get _cleanBase => baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
 
