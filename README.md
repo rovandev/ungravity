@@ -12,7 +12,8 @@ Autonomous Android coding agent powered by **Kaggle GPU T4 × 2 (32 GB VRAM)**.
 
 ## Download
 
-Grab the latest **`UnGravity.apk`** from the [Releases](https://github.com/rovandev/ungravity/releases/latest) page.
+- **Direct Download (Android ARM64, 19.1 MB):** [Download UnGravity-arm64-v8a.apk](https://github.com/rovandev/ungravity/raw/main/releases/UnGravity-arm64-v8a.apk)
+- **Releases Page:** [GitHub Releases](https://github.com/rovandev/ungravity/releases/latest)
 
 ## Quick Setup (Android)
 
