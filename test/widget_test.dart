@@ -4,7 +4,7 @@ import 'package:ungravity/services/kaggle_api.dart';
 import 'package:ungravity/services/kaggle_worker_script.dart';
 
 void main() {
-  test('Worker script includes CUDA repair, Ollama fallback, and XML tool fallback', () {
+  test('Worker script includes CUDA repair, Ollama fallback, retry, resumable download, and XML fallback', () {
     final code = KaggleWorkerScript.buildAgentWorker(
       repoId: 'mradermacher/Huihui-Qwen3-Coder-30B-A3B-Instruct-abliterated-GGUF',
       filename: 'Huihui-Qwen3-Coder-30B-A3B-Instruct-abliterated.Q4_K_M.gguf',
@@ -19,7 +19,28 @@ void main() {
     expect(code, contains('start_ollama_fallback'));
     expect(code, contains('extract_xml_tool_calls'));
     expect(code, contains('watchdog_loop'));
+    expect(code, contains('def retry('));
+    expect(code, contains('def resumable_download('));
     expect(code, contains('ug_testtoken123'));
+  });
+
+  test('Cache builder supports KGAT bearer auth, resumable download, retry, and dataset versioning', () {
+    final code = KaggleWorkerScript.buildCacheDatasetScript(
+      username: 'testuser',
+      datasetSlug: 'UnGravity_Models!',
+      kaggleSecret: 'KGAT_exampletoken',
+      isBearerToken: true,
+      repoId: 'mradermacher/Huihui-Qwen3-Coder-30B-A3B-Instruct-abliterated-GGUF',
+      filename: 'Huihui-Qwen3-Coder-30B-A3B-Instruct-abliterated.Q4_K_M.gguf',
+      beaconTopic: 'ugcb_testtopic',
+      sessionToken: 'ugc_testtoken',
+    );
+    expect(code, contains('KAGGLE_API_TOKEN'));
+    expect(code, contains('hf_hub_download'));
+    expect(code, contains('curl -fL -C -'));
+    expect(code, contains('def retry('));
+    expect(code, contains('datasets", "version"'));
+    expect(code, contains('ungravity-models'));
   });
 
   test('ModelPreset filenames match verified Hugging Face GGUFs', () {

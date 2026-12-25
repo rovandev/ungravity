@@ -3,16 +3,18 @@
 Autonomous Android coding agent powered by **Kaggle GPU T4 × 2 (32 GB VRAM)**.
 
 - **Auto-Provisions & Auto-Starts:** Binds directly with your Kaggle account (`KGAT_` token or `kaggle.json`), pushes your private agent notebook via Kaggle's official API, and launches `llama-server` (`--jinja`, Dual-T4 tensor split) with an encrypted per-session tunnel.
+- **Same-Notebook Resume & Auto-Retry (v3.0.0):** Persists numeric Kaggle `kernelId` and in-flight job pointers so retries for both the GPU agent and the CPU cache builder **always update the same notebook** and re-attach/resume where they left off instead of throwing slug conflict errors. Includes exponential-backoff retries, resumable Hugging Face downloads (`hf_hub_download` + `curl -fL -C -`), and automatic `datasets version` fallback when updating your private cache dataset.
+- **Self-Healing Runtime:** Auto-repairs missing `libcudart.so.12` on Kaggle images (`nvidia-cuda-runtime-cu12`, `nvidia-cublas-cu12`, `nvidia-cuda-nvrtc-cu12` + `ldd` check), automatically falls back to `ollama` if `llama-server` cannot start, and supports structured tool calling plus XML `<tool_call>` fallback.
 - **Busy-Aware Auto-Stop:** Pings `/heartbeat` while the app is open. When you leave, the Kaggle watchdog waits for any in-flight response to finish, saves git changes (if initialized), and calls `os._exit(0)` so Kaggle stops billing GPU quota immediately.
-- **4-Tab Workspace:**
-  - **Agent:** Streaming Markdown, copyable code/diff blocks, collapsible live tool cards (`list_files`, `read_file`, `write_file`, `patch_file`, `search_text`, `run_command`), and animated 4-stage boot timeline.
-  - **Files:** Live `/kaggle/working/project` file browser & editor (create, edit, save, delete).
-  - **Console:** Remote bash shell + live Dual-T4 VRAM/Temp/Utilization telemetry & weekly GPU quota bar.
-  - **Runtime:** Model picker (`Qwen3-Coder 30B-A3B` abliterated MoE, `Qwen3.8 27B` abliterated, or custom HF GGUF), context window (`8K–64K`), Auto-Wake / Auto-Stop controls, one-tap CPU Model Cache builder (0 GPU quota), and generated worker script inspector.
+- **Exact Antigravity Obsidian UI (Every Screen):**
+  - **Agent & Drawer:** Pitch-obsidian `#0A0B0E` canvas, slide-out session drawer with multi-session history, minimal top bar, streaming Markdown, inline code chips, single-line expandable tool rows with `+A -R` diff counts, `N files changed` review bar, and floating rounded dark composer pill.
+  - **Files:** Flat hairline-divided `/kaggle/working/project` file browser & full-bleed monospace editor.
+  - **Console & Telemetry:** Underline-tabbed (`Shell` / `Telemetry`) remote bash stream with floating command capsule, live Dual-T4 VRAM/temp/utilization bars, engine/source status, and weekly GPU quota.
+  - **Runtime & Settings:** Flat grouped rows with bottom-sheet pickers for model preset (`Qwen3-Coder 30B-A3B` abliterated MoE, `Qwen3.8 27B` abliterated, or custom HF GGUF), context window (`8K–64K`), system prompt, auto-lifecycle toggles, idle grace period, max runtime, resumable CPU model cache builder, worker script inspector, and manual tunnel override.
 
 ## Download
 
-- **Direct Download (Android ARM64, 19.1 MB):** [Download UnGravity-arm64-v8a.apk](https://github.com/rovandev/ungravity/raw/main/releases/UnGravity-arm64-v8a.apk)
+- **Direct Download (Android ARM64, ~19 MB):** [Download UnGravity-arm64-v8a.apk](https://github.com/rovandev/ungravity/raw/main/releases/UnGravity-arm64-v8a.apk)
 - **Releases Page:** [GitHub Releases](https://github.com/rovandev/ungravity/releases/latest)
 
 ## Quick Setup (Android)

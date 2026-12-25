@@ -216,8 +216,8 @@ class _AntigravityShellState extends State<_AntigravityShell> {
                     tooltip: 'Console & GPU Telemetry',
                     onPressed: () => setState(() => _pane = _pane == _Pane.console ? _Pane.agent : _Pane.console),
                     icon: Icon(
-                      Icons.chat_bubble_outline_rounded,
-                      size: 18.5,
+                      Icons.terminal_rounded,
+                      size: 19.5,
                       color: _pane == _Pane.console ? UG.accent : UG.textSecondary,
                     ),
                   ),

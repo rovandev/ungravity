@@ -8,6 +8,7 @@ import '../widgets/brand_mark.dart';
 import '../widgets/code_block.dart';
 import '../widgets/tool_card.dart';
 
+/// Pixel-faithful Antigravity conversation & runtime boot experience.
 class AgentTab extends StatefulWidget {
   final AppController controller;
   final VoidCallback onOpenFiles;
@@ -67,103 +68,84 @@ class _AgentTabState extends State<AgentTab> {
       backgroundColor: UG.surface1,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        side: BorderSide(color: UG.border),
+        side: BorderSide(color: UG.borderSubtle),
       ),
       builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(color: UG.border, borderRadius: BorderRadius.circular(2)),
-                ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: 10),
+            Center(
+              child: Container(
+                width: 34,
+                height: 3.5,
+                decoration: BoxDecoration(color: UG.border, borderRadius: BorderRadius.circular(2)),
               ),
-              const SizedBox(height: 14),
-              Row(
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 14, 10, 6),
+              child: Row(
                 children: [
-                  Text('Model & Runtime', style: UG.display(size: 16.5)),
+                  Text('Select Model', style: UG.display(size: 16)),
                   const Spacer(),
                   TextButton(
                     onPressed: () {
                       Navigator.pop(ctx);
                       widget.onOpenSettings();
                     },
-                    child: Text('All settings', style: UG.sans(size: 12.5, color: UG.accent)),
+                    child: Text('Settings', style: UG.sans(size: 13, color: UG.textSecondary)),
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
-              for (final p in ModelPreset.defaults.where((m) => m.id != 'custom')) ...[
-                InkWell(
-                  onTap: () {
-                    c.saveSettings(c.settings.copyWith(modelPresetId: p.id));
-                    Navigator.pop(ctx);
-                  },
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    margin: const EdgeInsets.only(bottom: 6),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-                    decoration: BoxDecoration(
-                      color: c.settings.modelPresetId == p.id ? UG.surface3 : Colors.transparent,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: c.settings.modelPresetId == p.id ? UG.border : UG.borderSubtle,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.auto_awesome_rounded,
-                          size: 16,
-                          color: c.settings.modelPresetId == p.id ? UG.accent : UG.textMuted,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(p.name, style: UG.sans(size: 13.5, weight: FontWeight.w600)),
-                              Text(p.subtitle, style: UG.sans(size: 11.8, color: UG.textSecondary)),
-                            ],
-                          ),
-                        ),
-                        if (c.settings.modelPresetId == p.id)
-                          const Icon(Icons.check_rounded, size: 18, color: UG.accent),
-                      ],
-                    ),
-                  ),
+            ),
+            for (final p in ModelPreset.defaults.where((m) => m.id != 'custom'))
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+                leading: Icon(
+                  Icons.auto_awesome_rounded,
+                  size: 17,
+                  color: c.settings.modelPresetId == p.id ? UG.accent : UG.textMuted,
                 ),
-              ],
-              const SizedBox(height: 8),
-              Row(
+                title: Text(p.name, style: UG.sans(size: 14, weight: FontWeight.w500)),
+                subtitle: Text(p.subtitle, style: UG.sans(size: 12, color: UG.textSecondary)),
+                trailing: c.settings.modelPresetId == p.id
+                    ? const Icon(Icons.check_rounded, size: 18, color: UG.textPrimary)
+                    : Text(p.sizeLabel, style: UG.mono(size: 11, color: UG.textMuted)),
+                onTap: () {
+                  c.saveSettings(c.settings.copyWith(modelPresetId: p.id));
+                  Navigator.pop(ctx);
+                },
+              ),
+            const Divider(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
+              child: Row(
                 children: [
-                  Text('Context:', style: UG.sans(size: 12.5, color: UG.textSecondary)),
+                  Text('Context Window', style: UG.sans(size: 13, color: UG.textSecondary)),
                   const Spacer(),
                   for (final ctxLen in [8192, 16384, 32768, 65536])
-                    Padding(
-                      padding: const EdgeInsets.only(left: 6),
-                      child: ChoiceChip(
-                        label: Text('${ctxLen ~/ 1024}K', style: UG.mono(size: 11)),
-                        selected: c.settings.ctxLen == ctxLen,
-                        selectedColor: UG.surface3,
-                        backgroundColor: UG.bg,
-                        side: BorderSide(color: c.settings.ctxLen == ctxLen ? UG.accent : UG.border),
-                        onSelected: (_) {
-                          c.saveSettings(c.settings.copyWith(ctxLen: ctxLen));
-                          Navigator.pop(ctx);
-                        },
-                        visualDensity: VisualDensity.compact,
+                    GestureDetector(
+                      onTap: () {
+                        c.saveSettings(c.settings.copyWith(ctxLen: ctxLen));
+                        Navigator.pop(ctx);
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 14),
+                        child: Text(
+                          '${ctxLen ~/ 1024}K',
+                          style: UG.mono(
+                            size: 12.5,
+                            color: c.settings.ctxLen == ctxLen ? UG.textPrimary : UG.textMuted,
+                            weight: c.settings.ctxLen == ctxLen ? FontWeight.w700 : FontWeight.w400,
+                          ),
+                        ),
                       ),
                     ),
                 ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -176,68 +158,70 @@ class _AgentTabState extends State<AgentTab> {
       backgroundColor: UG.surface1,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        side: BorderSide(color: UG.border),
+        side: BorderSide(color: UG.borderSubtle),
       ),
       builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 34,
+              height: 3.5,
+              decoration: BoxDecoration(color: UG.border, borderRadius: BorderRadius.circular(2)),
+            ),
+            const SizedBox(height: 8),
+            ListTile(
+              leading: const Icon(Icons.bolt_rounded, color: UG.textSecondary, size: 20),
+              title: Text(
+                c.phase == RuntimePhase.live ? 'Stop Kaggle GPU' : 'Wake / Resume Kaggle GPU',
+                style: UG.sans(size: 14),
+              ),
+              onTap: () {
+                Navigator.pop(ctx);
+                c.phase == RuntimePhase.live ? c.stopAgent() : c.wakeAgent();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.download_for_offline_outlined, color: UG.textSecondary, size: 20),
+              title: Text(
+                c.cacheBuilding ? 'Resume / Watch CPU Cache' : 'Cache Model on CPU (0 GPU hrs)',
+                style: UG.sans(size: 14),
+              ),
+              subtitle: Text(
+                c.cacheDatasetReady ? 'Verified ready in private dataset' : 'Updates same notebook on retry',
+                style: UG.sans(size: 12, color: UG.textMuted),
+              ),
+              onTap: () {
+                Navigator.pop(ctx);
+                c.buildModelCacheDataset();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.folder_outlined, color: UG.textSecondary, size: 20),
+              title: Text('Workspace Files', style: UG.sans(size: 14)),
+              onTap: () {
+                Navigator.pop(ctx);
+                widget.onOpenFiles();
+              },
+            ),
+            const Divider(),
+            for (final qp in const [
+              ('/files', 'List workspace files and summarize the structure.'),
+              ('/plan', 'Create a step-by-step plan before editing files.'),
+              ('/test', 'Run tests or syntax checks and fix any failures.'),
+            ])
               ListTile(
-                leading: const Icon(Icons.rocket_launch_outlined, color: UG.accent, size: 20),
-                title: Text(c.phase == RuntimePhase.live ? 'Stop Kaggle GPU' : 'Wake Kaggle GPU T4 × 2', style: UG.sans(size: 14)),
+                dense: true,
+                leading: Text(qp.$1, style: UG.mono(size: 12.5, color: UG.inlineCodeText)),
+                title: Text(qp.$2, style: UG.sans(size: 12.8, color: UG.textSecondary)),
                 onTap: () {
                   Navigator.pop(ctx);
-                  if (c.phase == RuntimePhase.live) {
-                    c.stopAgent();
-                  } else {
-                    c.wakeAgent();
-                  }
+                  _promptCtrl.text = qp.$2;
                 },
               ),
-              ListTile(
-                leading: const Icon(Icons.bolt_rounded, color: UG.live, size: 20),
-                title: Text('Pre-cache model on CPU (0 GPU hrs)', style: UG.sans(size: 14)),
-                subtitle: Text(c.cacheDatasetReady ? 'Dataset already ready' : 'One-time setup for ~45s startups', style: UG.sans(size: 11.5, color: UG.textSecondary)),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  c.buildModelCacheDataset();
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.folder_open_outlined, color: UG.textSecondary, size: 20),
-                title: Text('Inspect workspace files', style: UG.sans(size: 14)),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  widget.onOpenFiles();
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.terminal_rounded, color: UG.textSecondary, size: 20),
-                title: Text('Open bash console & GPU telemetry', style: UG.sans(size: 14)),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  widget.onOpenConsole();
-                },
-              ),
-              const Divider(),
-              for (final qp in const [
-                ('/files', 'List workspace files and explain the structure.'),
-                ('/plan', 'Create a concise implementation plan before editing files.'),
-                ('/test', 'Run tests or syntax checks and fix any failures.'),
-              ])
-                ListTile(
-                  dense: true,
-                  leading: Text(qp.$1, style: UG.mono(size: 12.5, color: UG.accent, weight: FontWeight.w600)),
-                  title: Text(qp.$2, style: UG.sans(size: 12.8, color: UG.textSecondary)),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _promptCtrl.text = qp.$2;
-                  },
-                ),
-            ],
-          ),
+            const SizedBox(height: 6),
+          ],
         ),
       ),
     );
@@ -256,6 +240,7 @@ class _AgentTabState extends State<AgentTab> {
     final c = widget.controller;
     return Column(
       children: [
+        if (c.cacheBuilding) _buildCacheProgressBanner(c),
         Expanded(
           child: c.phase.isBusy
               ? _buildBootView(c)
@@ -269,38 +254,82 @@ class _AgentTabState extends State<AgentTab> {
     );
   }
 
+  Widget _buildCacheProgressBanner(AppController c) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      decoration: const BoxDecoration(
+        color: UG.bgPure,
+        border: Border(bottom: BorderSide(color: UG.borderSubtle)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const SizedBox(
+                width: 12,
+                height: 12,
+                child: CircularProgressIndicator(strokeWidth: 1.6, color: UG.accent),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  c.cacheStatusText.isEmpty ? 'Caching model on CPU…' : c.cacheStatusText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: UG.mono(size: 11.2, color: UG.textSecondary),
+                ),
+              ),
+              Text('${(c.cacheProgress * 100).round()}%', style: UG.mono(size: 11, color: UG.textMuted)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(2),
+            child: LinearProgressIndicator(
+              value: c.cacheProgress > 0 ? c.cacheProgress : null,
+              minHeight: 2,
+              backgroundColor: UG.borderSubtle,
+              color: UG.accent,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildInlineError(AppController c) {
     return Container(
-      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: UG.dangerSoft,
+        color: UG.surface1,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: UG.danger.withValues(alpha: 0.3)),
+        border: Border.all(color: UG.danger.withValues(alpha: 0.35)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Padding(
             padding: EdgeInsets.only(top: 1),
-            child: Icon(Icons.error_outline_rounded, size: 16, color: UG.danger),
+            child: Icon(Icons.error_outline_rounded, size: 15, color: UG.diffDel),
           ),
           const SizedBox(width: 8),
           Expanded(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 90),
+              constraints: const BoxConstraints(maxHeight: 86),
               child: SingleChildScrollView(
                 child: SelectableText(
                   c.errorMessage!,
-                  style: UG.mono(size: 11, color: const Color(0xFFFDA4AF), height: 1.35),
+                  style: UG.mono(size: 11, color: UG.diffDel, height: 1.35),
                 ),
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           GestureDetector(
-            onTap: c.wakeAgent,
-            child: Text('Retry', style: UG.sans(size: 12, color: UG.textPrimary, weight: FontWeight.w600)),
+            onTap: () => c.wakeAgent(),
+            child: Text('Resume', style: UG.sans(size: 12.2, color: UG.whiteBtn, weight: FontWeight.w600)),
           ),
         ],
       ),
@@ -311,39 +340,38 @@ class _AgentTabState extends State<AgentTab> {
     final live = c.phase == RuntimePhase.live;
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+        padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const BrandLogo(size: 48),
+            const BrandLogo(size: 46),
             const SizedBox(height: 16),
             Text(
               live ? 'What should we build?' : 'UnGravity',
-              style: UG.display(size: 22, weight: FontWeight.w600),
+              style: UG.display(size: 21, weight: FontWeight.w600),
             ),
             const SizedBox(height: 6),
             Text(
               live
-                  ? '${c.settings.activePreset.name} · ${c.telemetry?.engine ?? "T4 × 2"} · ${(c.settings.ctxLen ~/ 1024)}K ctx'
-                  : 'Private uncensored agent on Kaggle T4 × 2 (32 GB VRAM)',
+                  ? '${c.settings.activePreset.name} · ${c.telemetry?.engine ?? "T4 × 2"}'
+                  : '${c.settings.activePreset.name} · ${c.cacheDatasetReady ? "Cached" : "HF Download"} · T4 × 2',
               textAlign: TextAlign.center,
               style: UG.sans(size: 13.5, color: UG.textSecondary),
             ),
             const SizedBox(height: 22),
-            if (!live) ...[
+            if (!live)
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  FilledButton.icon(
-                    onPressed: c.wakeAgent,
-                    icon: const Icon(Icons.bolt_rounded, size: 18),
-                    label: const Text('Wake GPU'),
+                  FilledButton(
+                    onPressed: () => c.wakeAgent(),
                     style: FilledButton.styleFrom(
                       backgroundColor: UG.whiteBtn,
                       foregroundColor: const Color(0xFF090A0D),
-                      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 11),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                     ),
+                    child: Text('Wake GPU', style: UG.sans(size: 13.5, weight: FontWeight.w600, color: const Color(0xFF090A0D))),
                   ),
                   if (!c.cacheDatasetReady) ...[
                     const SizedBox(width: 10),
@@ -352,76 +380,56 @@ class _AgentTabState extends State<AgentTab> {
                       style: OutlinedButton.styleFrom(
                         foregroundColor: UG.textPrimary,
                         side: const BorderSide(color: UG.border),
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                       ),
                       child: Text(
                         c.cacheBuilding ? 'Caching…' : 'Cache CPU',
-                        style: UG.sans(size: 13, weight: FontWeight.w500),
+                        style: UG.sans(size: 13.5, weight: FontWeight.w500),
                       ),
                     ),
                   ],
                 ],
               ),
-              if (c.cacheBuilding && c.cacheStatusText.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Text(c.cacheStatusText, style: UG.mono(size: 11, color: UG.textMuted)),
-              ],
-            ] else ...[
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                alignment: WrapAlignment.center,
-                children: [
-                  _ghostPill('List files', () => _send('List files in /kaggle/working/project')),
-                  _ghostPill('Build FastAPI app', () => _send('Create a clean FastAPI todo app with tests and run pytest.')),
-                  _ghostPill('Check GPU', () => _send('Run nvidia-smi and report VRAM usage.')),
-                ],
-              ),
-            ],
           ],
         ),
       ),
     );
   }
 
-  Widget _ghostPill(String label, VoidCallback onTap) => InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            color: UG.surface1,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: UG.border),
-          ),
-          child: Text(label, style: UG.sans(size: 12.8, color: UG.textSecondary)),
-        ),
-      );
-
   Widget _buildBootView(AppController c) {
     final stage = c.phase.stageIndex;
     final steps = [
-      'Push worker to Kaggle',
-      'Allocate GPU T4 × 2 (32 GB)',
-      c.cacheDatasetReady ? 'Load cached GGUF' : 'Download & load GGUF',
+      'Update same Kaggle notebook',
+      'Allocate GPU T4 × 2',
+      c.cacheDatasetReady ? 'Load cached GGUF' : 'Resumable model download',
       'Encrypted tunnel handshake',
     ];
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 28, 18, 16),
+      padding: const EdgeInsets.fromLTRB(20, 26, 20, 16),
       children: [
         Row(
           children: [
-            StatusDot(phase: c.phase, size: 9),
+            StatusDot(phase: c.phase, size: 8),
             const SizedBox(width: 10),
-            Text(c.phase.label, style: UG.display(size: 18)),
+            Text(c.phase.label, style: UG.display(size: 17.5)),
             const Spacer(),
-            Text('${c.bootElapsedSec}s', style: UG.mono(size: 12.5, color: UG.textSecondary)),
+            Text('${c.bootElapsedSec}s', style: UG.mono(size: 12, color: UG.textMuted)),
           ],
         ),
         const SizedBox(height: 6),
         Text(c.statusMessage, style: UG.sans(size: 13.5, color: UG.textSecondary)),
+        const SizedBox(height: 12),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(2),
+          child: LinearProgressIndicator(
+            value: c.bootProgress > 0 ? c.bootProgress : null,
+            minHeight: 2.5,
+            backgroundColor: UG.borderSubtle,
+            color: UG.whiteBtn,
+          ),
+        ),
         const SizedBox(height: 20),
         for (int i = 0; i < steps.length; i++)
           Padding(
@@ -429,45 +437,38 @@ class _AgentTabState extends State<AgentTab> {
             child: Row(
               children: [
                 SizedBox(
-                  width: 20,
-                  height: 20,
+                  width: 18,
+                  height: 18,
                   child: i < stage
-                      ? const Icon(Icons.check_circle_rounded, size: 18, color: UG.live)
+                      ? const Icon(Icons.check_rounded, size: 16, color: UG.diffAdd)
                       : i == stage
                           ? const Padding(
                               padding: EdgeInsets.all(2),
-                              child: CircularProgressIndicator(strokeWidth: 2, color: UG.accent),
+                              child: CircularProgressIndicator(strokeWidth: 1.8, color: UG.whiteBtn),
                             )
-                          : const Icon(Icons.circle_outlined, size: 16, color: UG.textMuted),
+                          : const Icon(Icons.circle_outlined, size: 12, color: UG.textMuted),
                 ),
                 const SizedBox(width: 12),
                 Text(
                   steps[i],
                   style: UG.sans(
-                    size: 14,
+                    size: 13.8,
                     color: i <= stage ? UG.textPrimary : UG.textMuted,
-                    weight: i == stage ? FontWeight.w500 : FontWeight.w400,
                   ),
                 ),
               ],
             ),
           ),
         const SizedBox(height: 20),
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: UG.bgPure,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: UG.border),
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 190),
-            child: SingleChildScrollView(
-              reverse: true,
-              child: Text(
-                c.bootLogs.isEmpty ? 'Waiting for Kaggle worker...' : c.bootLogs.join('\n'),
-                style: UG.mono(size: 11, color: UG.textSecondary, height: 1.45),
-              ),
+        const Divider(),
+        const SizedBox(height: 12),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 220),
+          child: SingleChildScrollView(
+            reverse: true,
+            child: Text(
+              c.bootLogs.isEmpty ? 'Waiting for Kaggle worker…' : c.bootLogs.join('\n'),
+              style: UG.mono(size: 11, color: UG.textMuted, height: 1.5),
             ),
           ),
         ),
@@ -491,15 +492,14 @@ class _AgentTabState extends State<AgentTab> {
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
                 color: UG.surface2,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: UG.border),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: UG.borderSubtle),
               ),
-              child: SelectableText(msg.content, style: UG.sans(size: 14.2, height: 1.45)),
+              child: SelectableText(msg.content, style: UG.sans(size: 14.5, height: 1.45)),
             ),
           );
         }
 
-        // Compute Antigravity-style file changes summary bar
         final editTools = msg.tools
             .where((t) => (t.name == 'write_file' || t.name == 'patch_file') && t.status == ToolStatus.done)
             .toList();
@@ -508,11 +508,10 @@ class _AgentTabState extends State<AgentTab> {
         final runningCount = msg.tools.where((t) => t.status == ToolStatus.running).length;
 
         return Padding(
-          padding: const EdgeInsets.only(bottom: 22),
+          padding: const EdgeInsets.only(bottom: 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Subtle tool cards above text
               for (final t in msg.tools) ToolExecutionCard(tool: t),
               if (msg.content.isNotEmpty)
                 Padding(
@@ -520,55 +519,46 @@ class _AgentTabState extends State<AgentTab> {
                   child: RichAgentText(text: msg.content, streaming: msg.streaming),
                 )
               else if (msg.streaming && msg.tools.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Text('Thinking…', style: UG.sans(size: 13.5, color: UG.textMuted)),
-                ),
+                Text('Thinking…', style: UG.sans(size: 13.8, color: UG.textMuted)),
 
               if (msg.error != null) ...[
                 const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: UG.dangerSoft,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: UG.danger.withValues(alpha: 0.3)),
-                  ),
-                  child: SelectableText(msg.error!, style: UG.mono(size: 11.5, color: const Color(0xFFFDA4AF))),
-                ),
+                SelectableText(msg.error!, style: UG.mono(size: 11.5, color: UG.diffDel)),
               ],
 
-              // Signature Antigravity "N files changed +A -R › [Review]" bar!
+              // Exact Antigravity "4 files changed +47 -23 › [Review]" bar
               if (editTools.isNotEmpty) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   decoration: BoxDecoration(
-                    color: UG.surface1,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: UG.border),
+                    color: UG.composerBg,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: UG.borderSubtle),
                   ),
                   child: Row(
                     children: [
                       Text(
                         '${editTools.length} ${editTools.length == 1 ? "file" : "files"} changed',
-                        style: UG.sans(size: 13, color: UG.textSecondary, weight: FontWeight.w500),
+                        style: UG.sans(size: 13.2, color: UG.textSecondary),
                       ),
                       const SizedBox(width: 8),
                       if (added > 0)
-                        Text('+$added', style: UG.mono(size: 12, color: UG.diffAdd, weight: FontWeight.w500)),
-                      if (added > 0 && removed > 0) const SizedBox(width: 5),
+                        Text('+$added', style: UG.mono(size: 12.2, color: UG.diffAdd, weight: FontWeight.w500)),
+                      if (added > 0 && removed > 0) const SizedBox(width: 6),
                       if (removed > 0)
-                        Text('-$removed', style: UG.mono(size: 12, color: UG.diffDel, weight: FontWeight.w500)),
+                        Text('-$removed', style: UG.mono(size: 12.2, color: UG.diffDel, weight: FontWeight.w500)),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.chevron_right_rounded, size: 16, color: UG.textMuted),
                       const Spacer(),
                       InkWell(
                         onTap: widget.onOpenFiles,
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(9),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
                           decoration: BoxDecoration(
                             color: UG.surface2,
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(9),
                             border: Border.all(color: UG.border),
                           ),
                           child: Row(
@@ -576,7 +566,7 @@ class _AgentTabState extends State<AgentTab> {
                             children: [
                               const Icon(Icons.description_outlined, size: 13, color: UG.textPrimary),
                               const SizedBox(width: 5),
-                              Text('Review', style: UG.sans(size: 12, color: UG.textPrimary, weight: FontWeight.w500)),
+                              Text('Review', style: UG.sans(size: 12.2, color: UG.textPrimary, weight: FontWeight.w500)),
                             ],
                           ),
                         ),
@@ -588,35 +578,32 @@ class _AgentTabState extends State<AgentTab> {
 
               if (runningCount > 0) ...[
                 const SizedBox(height: 10),
-                Text(
-                  '$runningCount task running',
-                  style: UG.sans(size: 12.8, color: UG.textSecondary),
-                ),
+                Text('$runningCount task running', style: UG.sans(size: 13, color: UG.textSecondary)),
               ],
 
-              // Minimal action row (Copy · Timestamp)
               if (!msg.streaming) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     InkWell(
                       onTap: () {
                         Clipboard.setData(ClipboardData(text: msg.content));
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Copied response')),
+                          const SnackBar(content: Text('Copied')),
                         );
                       },
                       borderRadius: BorderRadius.circular(6),
                       child: const Padding(
                         padding: EdgeInsets.all(4),
-                        child: Icon(Icons.copy_rounded, size: 15, color: UG.textMuted),
+                        child: Icon(Icons.copy_outlined, size: 16, color: UG.textMuted),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Text(
-                      _relativeTime(msg.timestamp),
-                      style: UG.sans(size: 12, color: UG.textMuted),
-                    ),
+                    const SizedBox(width: 8),
+                    const Icon(Icons.thumb_up_outlined, size: 15, color: UG.textMuted),
+                    const SizedBox(width: 12),
+                    const Icon(Icons.thumb_down_outlined, size: 15, color: UG.textMuted),
+                    const SizedBox(width: 12),
+                    Text(_relativeTime(msg.timestamp), style: UG.sans(size: 12, color: UG.textMuted)),
                   ],
                 ),
               ],
@@ -627,11 +614,10 @@ class _AgentTabState extends State<AgentTab> {
     );
   }
 
-  /// Signature Antigravity floating rounded dark composer pill.
+  /// Exact Antigravity floating rounded dark composer pill.
   Widget _buildFloatingComposer(AppController c) {
     final live = c.phase == RuntimePhase.live;
     final busy = c.isGenerating;
-    final modelShort = c.settings.activePreset.name;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
@@ -650,7 +636,7 @@ class _AgentTabState extends State<AgentTab> {
               controller: _promptCtrl,
               minLines: 1,
               maxLines: 5,
-              style: UG.sans(size: 14.8, color: UG.textPrimary),
+              style: UG.sans(size: 15, color: UG.textPrimary),
               textInputAction: TextInputAction.newline,
               onSubmitted: (_) => _send(),
               decoration: InputDecoration(
@@ -660,25 +646,21 @@ class _AgentTabState extends State<AgentTab> {
                 enabledBorder: InputBorder.none,
                 focusedBorder: InputBorder.none,
                 contentPadding: const EdgeInsets.only(bottom: 10),
-                hintText: live
-                    ? 'Ask anything, @ to mention, / for actions'
-                    : 'Tap the button to wake Kaggle T4 × 2…',
-                hintStyle: UG.sans(size: 14.8, color: UG.textMuted),
+                hintText: 'Ask anything, @ to mention, / for actions',
+                hintStyle: UG.sans(size: 15, color: UG.textMuted),
               ),
             ),
             Row(
               children: [
-                // + Quick Actions
                 InkWell(
                   onTap: _openQuickActions,
                   borderRadius: BorderRadius.circular(18),
                   child: const Padding(
                     padding: EdgeInsets.all(6),
-                    child: Icon(Icons.add_rounded, size: 21, color: UG.textSecondary),
+                    child: Icon(Icons.add_rounded, size: 22, color: UG.textSecondary),
                   ),
                 ),
                 const SizedBox(width: 2),
-                // Sparkle + Model Picker Dropdown
                 Flexible(
                   child: InkWell(
                     onTap: _openModelPicker,
@@ -692,9 +674,9 @@ class _AgentTabState extends State<AgentTab> {
                           const SizedBox(width: 6),
                           Flexible(
                             child: Text(
-                              modelShort,
+                              c.settings.activePreset.name,
                               overflow: TextOverflow.ellipsis,
-                              style: UG.sans(size: 12.8, color: UG.textSecondary, weight: FontWeight.w500),
+                              style: UG.sans(size: 13, color: UG.textSecondary, weight: FontWeight.w500),
                             ),
                           ),
                           const SizedBox(width: 2),
@@ -705,36 +687,30 @@ class _AgentTabState extends State<AgentTab> {
                   ),
                 ),
                 const Spacer(),
-                // Shield / Auto-Stop toggle
                 InkWell(
                   onTap: () {
                     final next = !c.settings.autoStopOnLeave;
                     c.saveSettings(c.settings.copyWith(autoStopOnLeave: next));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(next ? 'Auto-Stop ON (${c.settings.idleStopSec}s idle)' : 'Auto-Stop OFF')),
-                    );
                   },
                   borderRadius: BorderRadius.circular(18),
                   child: Padding(
                     padding: const EdgeInsets.all(6),
                     child: Icon(
                       c.settings.autoStopOnLeave ? Icons.verified_user_outlined : Icons.gpp_maybe_outlined,
-                      size: 18.5,
+                      size: 19,
                       color: c.settings.autoStopOnLeave ? UG.textSecondary : UG.warn,
                     ),
                   ),
                 ),
-                // Console shortcut
                 InkWell(
                   onTap: widget.onOpenConsole,
                   borderRadius: BorderRadius.circular(18),
                   child: const Padding(
                     padding: EdgeInsets.all(6),
-                    child: Icon(Icons.terminal_rounded, size: 19, color: UG.textSecondary),
+                    child: Icon(Icons.terminal_rounded, size: 19.5, color: UG.textSecondary),
                   ),
                 ),
                 const SizedBox(width: 6),
-                // Signature White Circular Action Button
                 GestureDetector(
                   onTap: () {
                     if (busy) {

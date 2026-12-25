@@ -35,51 +35,66 @@ class _ConsoleTabState extends State<ConsoleTab> {
   Widget build(BuildContext context) {
     final c = widget.controller;
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-          child: Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: UG.surface1,
-              borderRadius: BorderRadius.circular(11),
-              border: Border.all(color: UG.border),
+    return ColoredBox(
+      color: UG.bg,
+      child: Column(
+        children: [
+          Container(
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: UG.borderSubtle)),
             ),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               children: [
-                _tabBtn('Shell', !_showTelemetry, () => setState(() => _showTelemetry = false)),
-                _tabBtn('GPU Telemetry', _showTelemetry, () => setState(() => _showTelemetry = true)),
+                _underlineTab('Shell', !_showTelemetry, () => setState(() => _showTelemetry = false)),
+                const SizedBox(width: 24),
+                _underlineTab('Telemetry', _showTelemetry, () => setState(() => _showTelemetry = true)),
+                const Spacer(),
+                if (!_showTelemetry && c.terminalHistory.isNotEmpty)
+                  IconButton(
+                    icon: const Icon(Icons.delete_sweep_outlined, size: 18, color: UG.textMuted),
+                    tooltip: 'Clear output',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: c.clearTerminal,
+                  ),
+                if (_showTelemetry)
+                  IconButton(
+                    icon: const Icon(Icons.refresh_rounded, size: 18, color: UG.textMuted),
+                    tooltip: 'Refresh quota',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: c.refreshAccountMeta,
+                  ),
               ],
             ),
           ),
-        ),
-        Expanded(
-          child: _showTelemetry ? _buildTelemetry(c) : _buildShell(c),
-        ),
-      ],
+          Expanded(
+            child: _showTelemetry ? _buildTelemetry(c) : _buildShell(c),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _tabBtn(String label, bool active, VoidCallback onTap) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(
-            color: active ? UG.surface3 : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            style: UG.sans(
-              size: 12.8,
-              weight: active ? FontWeight.w600 : FontWeight.w500,
-              color: active ? UG.textPrimary : UG.textSecondary,
+  Widget _underlineTab(String label, bool active, VoidCallback onTap) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: active ? UG.whiteBtn : Colors.transparent,
+              width: 2,
             ),
+          ),
+        ),
+        child: Text(
+          label,
+          style: UG.sans(
+            size: 13.5,
+            weight: active ? FontWeight.w600 : FontWeight.w400,
+            color: active ? UG.textPrimary : UG.textMuted,
           ),
         ),
       ),
@@ -89,54 +104,80 @@ class _ConsoleTabState extends State<ConsoleTab> {
   Widget _buildShell(AppController c) {
     if (c.phase != RuntimePhase.live) {
       return Center(
-        child: Text(
-          'Shell available once GPU T4 × 2 is live.',
-          style: UG.sans(size: 13.5, color: UG.textSecondary),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.terminal_rounded, size: 28, color: UG.textMuted),
+              const SizedBox(height: 12),
+              Text('Shell offline', style: UG.sans(size: 15.5, weight: FontWeight.w600)),
+              const SizedBox(height: 5),
+              Text(
+                'Available once Kaggle GPU T4 × 2 is live.',
+                textAlign: TextAlign.center,
+                style: UG.sans(size: 13.2, color: UG.textSecondary),
+              ),
+            ],
+          ),
         ),
       );
     }
 
-    return Column(
-      children: [
-        Expanded(
-          child: c.terminalHistory.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.terminal_rounded, size: 32, color: UG.textMuted),
-                      const SizedBox(height: 8),
-                      Text('cwd: /kaggle/working/project', style: UG.mono(size: 12, color: UG.textMuted)),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        children: ['ls -la', 'nvidia-smi', 'python3 --version']
-                            .map((cmd) => ActionChip(
-                                  label: Text(cmd, style: UG.mono(size: 11, color: UG.accent)),
-                                  backgroundColor: UG.surface2,
-                                  side: const BorderSide(color: UG.border),
-                                  onPressed: () => c.runShell(cmd),
-                                ))
-                            .toList(),
-                      ),
-                    ],
-                  ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
-                  itemCount: c.terminalHistory.length,
-                  itemBuilder: (_, i) {
-                    final e = c.terminalHistory[i];
-                    final ok = e.exitCode == 0;
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0C1016),
-                        borderRadius: BorderRadius.circular(11),
-                        border: Border.all(color: UG.border),
-                      ),
+    return ColoredBox(
+      color: UG.bgPure,
+      child: Column(
+        children: [
+          Expanded(
+            child: c.terminalHistory.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
                       child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '/kaggle/working/project',
+                            style: UG.mono(size: 12, color: UG.textMuted),
+                          ),
+                          const SizedBox(height: 14),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            alignment: WrapAlignment.center,
+                            children: ['ls -la', 'nvidia-smi', 'python3 --version']
+                                .map(
+                                  (cmd) => InkWell(
+                                    onTap: () => c.runShell(cmd),
+                                    borderRadius: BorderRadius.circular(18),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                                      decoration: BoxDecoration(
+                                        color: UG.surface1,
+                                        borderRadius: BorderRadius.circular(18),
+                                        border: Border.all(color: UG.border),
+                                      ),
+                                      child: Text(cmd, style: UG.mono(size: 11.5, color: UG.textSecondary)),
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                    itemCount: c.terminalHistory.length,
+                    separatorBuilder: (_, _) => const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: Divider(height: 1, color: UG.borderSubtle),
+                    ),
+                    itemBuilder: (_, i) {
+                      final e = c.terminalHistory[i];
+                      final ok = e.exitCode == 0;
+                      return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
@@ -144,76 +185,86 @@ class _ConsoleTabState extends State<ConsoleTab> {
                               Expanded(
                                 child: SelectableText(
                                   '\$ ${e.command}',
-                                  style: UG.mono(size: 12, color: UG.accent, weight: FontWeight.w600),
+                                  style: UG.mono(size: 12.2, color: UG.inlineCodeText, weight: FontWeight.w500),
                                 ),
                               ),
-                              MetaChip(
-                                text: 'exit ${e.exitCode}',
-                                color: ok ? UG.live : UG.danger,
+                              const SizedBox(width: 8),
+                              Text(
+                                ok ? '0' : 'exit ${e.exitCode}',
+                                style: UG.mono(size: 11, color: ok ? UG.diffAdd : UG.diffDel),
                               ),
                             ],
                           ),
                           if (e.output.trim().isNotEmpty) ...[
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 6),
                             SelectableText(
                               e.output.trimRight(),
-                              style: UG.mono(size: 11.5, color: const Color(0xFFCBD5E1), height: 1.4),
+                              style: UG.mono(size: 11.5, color: const Color(0xFFD1D5DB), height: 1.45),
                             ),
                           ],
                         ],
+                      );
+                    },
+                  ),
+          ),
+          // Floating rounded command capsule matching AgentTab composer pill
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+            child: Container(
+              decoration: BoxDecoration(
+                color: UG.composerBg,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: UG.border),
+              ),
+              padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+              child: Row(
+                children: [
+                  Text('\$ ', style: UG.mono(size: 13.5, color: UG.textMuted, weight: FontWeight.w600)),
+                  Expanded(
+                    child: TextField(
+                      controller: _cmdCtrl,
+                      onSubmitted: (_) => _run(),
+                      autocorrect: false,
+                      style: UG.mono(size: 13, color: UG.textPrimary),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        hintText: 'Run command...',
+                        hintStyle: UG.mono(size: 13, color: UG.textMuted),
+                        contentPadding: const EdgeInsets.symmetric(vertical: 8),
                       ),
-                    );
-                  },
-                ),
-        ),
-        Container(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-          decoration: const BoxDecoration(
-            color: UG.surface1,
-            border: Border(top: BorderSide(color: UG.borderSubtle)),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _cmdCtrl,
-                  onSubmitted: (_) => _run(),
-                  autocorrect: false,
-                  style: UG.mono(size: 13),
-                  decoration: InputDecoration(
-                    hintText: 'Enter bash command...',
-                    prefixText: '\$ ',
-                    prefixStyle: UG.mono(size: 13, color: UG.accent, weight: FontWeight.w600),
-                    fillColor: UG.surface2,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                    ),
                   ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              SizedBox(
-                width: 44,
-                height: 44,
-                child: FilledButton(
-                  onPressed: c.terminalRunning ? null : _run,
-                  style: FilledButton.styleFrom(
-                    padding: EdgeInsets.zero,
-                    backgroundColor: UG.accent,
-                    foregroundColor: const Color(0xFF04131E),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: c.terminalRunning ? null : _run,
+                    child: Container(
+                      width: 34,
+                      height: 34,
+                      decoration: const BoxDecoration(
+                        color: UG.whiteBtn,
+                        shape: BoxShape.circle,
+                      ),
+                      child: c.terminalRunning
+                          ? const Center(
+                              child: SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF090A0D)),
+                              ),
+                            )
+                          : const Icon(Icons.arrow_upward_rounded, size: 18, color: Color(0xFF090A0D)),
+                    ),
                   ),
-                  child: c.terminalRunning
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF04131E)),
-                        )
-                      : const Icon(Icons.play_arrow_rounded, size: 22),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -222,144 +273,168 @@ class _ConsoleTabState extends State<ConsoleTab> {
     final q = c.quota;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
+      padding: const EdgeInsets.fromLTRB(0, 10, 0, 32),
       children: [
-        if (q != null)
-          SurfaceCard(
+        if (q != null) ...[
+          _sectionHeader('WEEKLY GPU QUOTA'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 8, 18, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('WEEKLY KAGGLE GPU QUOTA', style: UG.mono(size: 10.5, color: UG.textMuted, weight: FontWeight.w600)),
-                const SizedBox(height: 8),
                 Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
                   children: [
                     Text(
                       '${q.gpuRemaining.toStringAsFixed(1)}h',
-                      style: UG.display(size: 26, color: UG.live),
+                      style: UG.display(size: 28, color: UG.textPrimary),
                     ),
-                    const SizedBox(width: 6),
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Text(
-                        'of ${q.gpuTotalHours.toStringAsFixed(0)}h remaining',
-                        style: UG.sans(size: 13, color: UG.textSecondary),
-                      ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'remaining of ${q.gpuTotalHours.toStringAsFixed(0)}h',
+                      style: UG.sans(size: 13, color: UG.textMuted),
                     ),
                   ],
                 ),
                 const SizedBox(height: 10),
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(2),
                   child: LinearProgressIndicator(
                     value: q.gpuTotalHours > 0 ? (q.gpuUsedHours / q.gpuTotalHours).clamp(0.0, 1.0) : 0,
-                    minHeight: 7,
-                    backgroundColor: UG.surface3,
+                    minHeight: 3,
+                    backgroundColor: UG.borderSubtle,
                     color: q.gpuRemaining < 3 ? UG.danger : UG.accent,
                   ),
                 ),
               ],
             ),
           ),
-        const SizedBox(height: 12),
+          const Divider(height: 1, color: UG.borderSubtle),
+        ],
+        const SizedBox(height: 10),
+        _sectionHeader('RUNTIME'),
         if (t == null)
-          SurfaceCard(
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
             child: Text(
-              'Start the GPU agent to see live Dual-T4 VRAM, temperature, and watchdog countdown.',
-              style: UG.sans(size: 13, color: UG.textSecondary),
+              'Start the GPU runtime to inspect Dual-T4 VRAM, temperature, engine, and idle watchdog status.',
+              style: UG.sans(size: 13.5, color: UG.textSecondary),
             ),
           )
         else ...[
-          SurfaceCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    StatusDot(phase: c.phase, size: 9),
-                    const SizedBox(width: 8),
-                    Text('Runtime Status', style: UG.sans(size: 14, weight: FontWeight.w600)),
-                    const Spacer(),
-                    MetaChip(
-                      text: t.busyCount > 0 ? 'BUSY (${t.busyCount})' : 'IDLE',
-                      color: t.busyCount > 0 ? UG.warn : UG.live,
-                    ),
-                  ],
+                StatusDot(phase: c.phase, size: 8),
+                const SizedBox(width: 10),
+                Text(c.phase.label, style: UG.sans(size: 14.5, weight: FontWeight.w500)),
+                const Spacer(),
+                Text(
+                  t.busyCount > 0 ? 'BUSY (${t.busyCount})' : 'IDLE',
+                  style: UG.mono(
+                    size: 11,
+                    color: t.busyCount > 0 ? UG.warn : UG.live,
+                    weight: FontWeight.w600,
+                  ),
                 ),
-                const SizedBox(height: 12),
-                _kv('Model', t.model),
-                _kv('Engine', t.engine),
-                _kv('Context Window', '${t.ctxLen} tokens'),
-                _kv('Weight Source', t.cached ? 'Private Dataset Cache (/kaggle/input)' : 'Hugging Face Download'),
-                _kv('Uptime', '${t.uptimeSec ~/ 60}m ${t.uptimeSec % 60}s'),
-                _kv('Watchdog Auto-Stop', 'Stops after ${t.idleStopSec}s idle (current: ${t.idleSec}s)'),
               ],
             ),
           ),
-          const SizedBox(height: 12),
-          for (final g in t.gpus) ...[
-            SurfaceCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.memory_rounded, size: 17, color: UG.accent),
-                      const SizedBox(width: 7),
-                      Text('GPU ${g.index} · ${g.name}', style: UG.sans(size: 13.5, weight: FontWeight.w600)),
-                      const Spacer(),
-                      Text('${g.tempC}°C', style: UG.mono(size: 11.5, color: UG.textSecondary)),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(5),
-                    child: LinearProgressIndicator(
-                      value: g.memTotalMb > 0 ? (g.memUsedMb / g.memTotalMb).clamp(0.0, 1.0) : 0,
-                      minHeight: 8,
-                      backgroundColor: UG.surface3,
-                      color: UG.accent,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        '${(g.memUsedMb / 1024).toStringAsFixed(1)} / ${(g.memTotalMb / 1024).toStringAsFixed(1)} GB VRAM',
-                        style: UG.mono(size: 11.5, color: UG.textSecondary),
-                      ),
-                      Text(
-                        '${g.utilPct}% util',
-                        style: UG.mono(size: 11.5, color: UG.live),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
+          _kv('Model', t.model),
+          _kv('Engine', t.engine),
+          _kv('Context', '${t.ctxLen ~/ 1024}K tokens'),
+          _kv('Weight source', t.cached ? 'Dataset cache' : 'HF download'),
+          _kv('Uptime', '${t.uptimeSec ~/ 60}m ${t.uptimeSec % 60}s'),
+          _kv('Watchdog', '${t.idleSec}s / ${t.idleStopSec}s idle'),
+          if (t.gpus.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Divider(height: 1, color: UG.borderSubtle),
             const SizedBox(height: 10),
+            _sectionHeader('GPUS'),
+            for (final g in t.gpus) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text('GPU ${g.index} · ${g.name}', style: UG.sans(size: 14, weight: FontWeight.w500)),
+                        const Spacer(),
+                        Text('${g.tempC}°C', style: UG.mono(size: 11.5, color: UG.textMuted)),
+                      ],
+                    ),
+                    const SizedBox(height: 9),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(2),
+                      child: LinearProgressIndicator(
+                        value: g.memTotalMb > 0 ? (g.memUsedMb / g.memTotalMb).clamp(0.0, 1.0) : 0,
+                        minHeight: 3,
+                        backgroundColor: UG.borderSubtle,
+                        color: UG.accent,
+                      ),
+                    ),
+                    const SizedBox(height: 7),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          '${(g.memUsedMb / 1024).toStringAsFixed(1)} / ${(g.memTotalMb / 1024).toStringAsFixed(1)} GB VRAM',
+                          style: UG.mono(size: 11.2, color: UG.textSecondary),
+                        ),
+                        Text(
+                          '${g.utilPct}% util',
+                          style: UG.mono(size: 11.2, color: UG.live),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1, indent: 18, endIndent: 18, color: UG.borderSubtle),
+            ],
           ],
         ],
       ],
     );
   }
 
-  Widget _kv(String k, String v) {
+  Widget _sectionHeader(String title) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 7),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 128,
-            child: Text(k, style: UG.sans(size: 12.2, color: UG.textMuted)),
-          ),
-          Expanded(
-            child: Text(v, style: UG.mono(size: 11.8, color: UG.textPrimary)),
-          ),
-        ],
+      padding: const EdgeInsets.fromLTRB(18, 6, 18, 4),
+      child: Text(
+        title,
+        style: UG.mono(size: 10.5, color: UG.textMuted, weight: FontWeight.w600),
       ),
+    );
+  }
+
+  Widget _kv(String k, String v) {
+    return Column(
+      children: [
+        const Divider(height: 1, indent: 18, endIndent: 18, color: UG.borderSubtle),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 118,
+                child: Text(k, style: UG.sans(size: 13, color: UG.textMuted)),
+              ),
+              Expanded(
+                child: Text(
+                  v,
+                  textAlign: TextAlign.right,
+                  style: UG.mono(size: 12, color: UG.textPrimary),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
