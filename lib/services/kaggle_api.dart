@@ -24,7 +24,8 @@ class KaggleApi {
 
   /// Verify credentials against Kaggle's official API v1.
   Future<void> verifyCredentials(KaggleCredentials creds) async {
-    final uri = Uri.parse('$_base/kernels/list?mine=true&pageSize=1');
+    // /kernels/list with group=profile works for both KGAT_ Bearer and legacy Basic auth.
+    final uri = Uri.parse('$_base/kernels/list?group=profile&pageSize=1');
     final resp = await _client
         .get(uri, headers: {
           ...creds.authHeaders(),
@@ -33,11 +34,26 @@ class KaggleApi {
         .timeout(const Duration(seconds: 20));
     if (resp.statusCode == 401 || resp.statusCode == 403) {
       throw KaggleApiException(
-        'Invalid Kaggle credentials. Check your username and API token.',
+        'Invalid Kaggle credentials (HTTP ${resp.statusCode}). Check your username and key/token.',
         statusCode: resp.statusCode,
       );
     }
     if (resp.statusCode >= 400) {
+      // Fallback verification via /kernels/quota
+      final quotaUri = Uri.parse('$_base/kernels/quota');
+      final qResp = await _client
+          .get(quotaUri, headers: {
+            ...creds.authHeaders(),
+            'Accept': 'application/json',
+          })
+          .timeout(const Duration(seconds: 15));
+      if (qResp.statusCode == 200) return;
+      if (qResp.statusCode == 401 || qResp.statusCode == 403) {
+        throw KaggleApiException(
+          'Invalid Kaggle credentials. Check your username and API token/key.',
+          statusCode: qResp.statusCode,
+        );
+      }
       throw KaggleApiException(resp.body, statusCode: resp.statusCode);
     }
   }
@@ -97,7 +113,7 @@ class KaggleApi {
     try {
       final fullSlug = '${creds.username}/$slug'.toLowerCase();
       final uri = Uri.parse(
-        '$_base/datasets/list?mine=true&search=${Uri.encodeQueryComponent(slug)}&pageSize=20',
+        '$_base/datasets/list?group=my&search=${Uri.encodeQueryComponent(slug)}&pageSize=20',
       );
       final resp = await _client
           .get(uri, headers: {
@@ -130,6 +146,7 @@ class KaggleApi {
     required bool enableGpu,
     bool enableInternet = true,
     bool isPrivate = true,
+    int? sessionTimeoutSeconds,
     List<String> datasetDataSources = const [],
   }) async {
     final uri = Uri.parse('$_base/kernels/push');
@@ -145,6 +162,7 @@ class KaggleApi {
       'enableInternet': enableInternet,
       'datasetDataSources': datasetDataSources,
       if (enableGpu) 'machineShape': 'NvidiaTeslaT4',
+      if (sessionTimeoutSeconds != null) 'sessionTimeoutSeconds': sessionTimeoutSeconds,
     };
 
     final resp = await _client

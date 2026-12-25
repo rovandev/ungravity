@@ -47,11 +47,14 @@ class _BindKaggleScreenState extends State<BindKaggleScreen> {
       if (u.isEmpty || t.isEmpty) {
         setState(() {
           _loading = false;
-          _error = 'Enter both your Kaggle username and API token.';
+          _error = 'Enter both your Kaggle username and API token/key.';
         });
         return;
       }
-      creds = KaggleCredentials(username: u, secret: t, mode: KaggleAuthMode.bearerToken);
+      final detectedMode = t.startsWith('KGAT_')
+          ? KaggleAuthMode.bearerToken
+          : KaggleAuthMode.legacyKey;
+      creds = KaggleCredentials(username: u, secret: t, mode: detectedMode);
     } else {
       try {
         final map = jsonDecode(_jsonCtrl.text.trim()) as Map<String, dynamic>;
@@ -160,7 +163,7 @@ class _BindKaggleScreenState extends State<BindKaggleScreen> {
                   autocorrect: false,
                   style: UG.mono(size: 13.5),
                   decoration: InputDecoration(
-                    hintText: 'KGAT_...',
+                    hintText: 'KGAT_... or legacy API key',
                     prefixIcon: const Icon(Icons.key_rounded, size: 19, color: UG.textMuted),
                     suffixIcon: IconButton(
                       icon: Icon(
@@ -253,15 +256,17 @@ class _BindKaggleScreenState extends State<BindKaggleScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const MetaChip(text: 'T4 × 2 · 32GB', icon: Icons.memory_rounded),
-                  const SizedBox(width: 8),
-                  const MetaChip(text: 'Auto-Stop', icon: Icons.power_settings_new_rounded),
-                  const SizedBox(width: 8),
-                  const MetaChip(text: 'Encrypted', icon: Icons.lock_outline_rounded),
-                ],
+              Center(
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: const [
+                    MetaChip(text: 'T4 × 2 · 32GB', icon: Icons.memory_rounded),
+                    MetaChip(text: 'Auto-Stop', icon: Icons.power_settings_new_rounded),
+                    MetaChip(text: 'Encrypted', icon: Icons.lock_outline_rounded),
+                  ],
+                ),
               ),
             ],
           ),

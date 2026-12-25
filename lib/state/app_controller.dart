@@ -264,6 +264,7 @@ class AppController extends ChangeNotifier {
         enableGpu: true,
         enableInternet: true,
         isPrivate: true,
+        sessionTimeoutSeconds: settings.maxRuntimeHours * 3600,
         datasetDataSources: datasets,
       );
       phase = RuntimePhase.queued;
