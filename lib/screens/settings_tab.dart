@@ -371,6 +371,104 @@ class _SettingsTabState extends State<SettingsTab> {
     });
   }
 
+  void _openExternalApiSheet() {
+    final c = widget.controller;
+    final baseCtrl = TextEditingController(text: c.settings.externalApiBaseUrl);
+    final modelCtrl = TextEditingController(text: c.settings.externalApiModel);
+    final keyCtrl = TextEditingController(text: c.externalApiKey);
+    bool enabled = c.settings.useExternalApi;
+
+    _openSheet(
+      title: 'DeepSeek V4.1-Flash 1214 (API)',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'DeepSeek-V4.1-Flash-1214-Uncensored is 763B (~225–510 GB), so it cannot fit inside free Kaggle T4 × 2 (32 GB VRAM). Enable this to run that exact model via any OpenAI-compatible API while keeping all 39 tools (shell, files, git, search, Playwright browser) executing inside Kaggle.',
+                style: UG.sans(size: 12.6, color: UG.textSecondary, height: 1.48),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('Use external API brain', style: UG.sans(size: 14, weight: FontWeight.w500)),
+                  ),
+                  Switch(
+                    value: enabled,
+                    onChanged: (v) => setSheetState(() => enabled = v),
+                    activeThumbColor: const Color(0xFF09090B),
+                    activeTrackColor: UG.whiteBtn,
+                    inactiveThumbColor: UG.textMuted,
+                    inactiveTrackColor: UG.surface2,
+                    trackOutlineColor: WidgetStateProperty.all(UG.border),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: baseCtrl,
+                style: UG.mono(size: 12.2),
+                decoration: const InputDecoration(
+                  labelText: 'OpenAI-compatible Base URL',
+                  hintText: 'https://cloud-api.near.ai/v1',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: modelCtrl,
+                style: UG.mono(size: 12.2),
+                decoration: const InputDecoration(
+                  labelText: 'Model ID',
+                  hintText: 'deepseek-ai/DeepSeek-V4.1-Flash-1214-abliterated',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: keyCtrl,
+                obscureText: true,
+                style: UG.mono(size: 12.2),
+                decoration: const InputDecoration(
+                  labelText: 'API Key (stored encrypted on device)',
+                  hintText: 'sk-...',
+                ),
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: () async {
+                  await c.saveExternalApiKey(keyCtrl.text);
+                  await c.saveSettings(c.settings.copyWith(
+                    useExternalApi: enabled,
+                    externalApiBaseUrl: baseCtrl.text.trim(),
+                    externalApiModel: modelCtrl.text.trim(),
+                  ));
+                  if (ctx.mounted) Navigator.pop(ctx);
+                },
+                style: FilledButton.styleFrom(
+                  backgroundColor: UG.whiteBtn,
+                  foregroundColor: const Color(0xFF09090B),
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                ),
+                child: Text(
+                  'Save API settings',
+                  style: UG.sans(size: 14, color: const Color(0xFF09090B), weight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ).whenComplete(() {
+      baseCtrl.dispose();
+      modelCtrl.dispose();
+      keyCtrl.dispose();
+    });
+  }
+
   void _showWorkerPreview() {
     final code = widget.controller.previewWorkerScript();
     showModalBottomSheet(
@@ -477,10 +575,22 @@ class _SettingsTabState extends State<SettingsTab> {
           _sectionHeader('MODEL & CONTEXT'),
           _navRow(
             icon: Icons.auto_awesome_outlined,
-            title: 'Model',
-            subtitle: preset.name,
-            trailingText: preset.sizeLabel,
+            title: 'Active model',
+            subtitle: s.useExternalApi
+                ? '${s.activeModelDisplayName} (External API)'
+                : '${preset.name} (Kaggle T4 × 2)',
+            trailingText: s.useExternalApi ? 'API' : preset.sizeLabel,
             onTap: _openModelSheet,
+          ),
+          _hairline(),
+          _navRow(
+            icon: Icons.cloud_outlined,
+            title: 'DeepSeek V4.1-Flash 1214 (API)',
+            subtitle: s.useExternalApi
+                ? 'Active · ${s.externalApiBaseUrl}'
+                : '763B uncensored (too big for free 32GB T4×2) · Runs all 39 Kaggle tools',
+            trailingText: c.externalApiKey.isNotEmpty ? 'Key set' : 'Setup',
+            onTap: _openExternalApiSheet,
           ),
           _hairline(),
           _navRow(

@@ -138,8 +138,8 @@ class _AntigravityShellState extends State<_AntigravityShell> {
           children: [
             // Exact Antigravity Minimal Header Bar (NO bottom nav bar!)
             Container(
-              height: 52,
-              padding: const EdgeInsets.symmetric(horizontal: 6),
+              height: 54,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
               decoration: const BoxDecoration(
                 color: UG.bg,
                 border: Border(bottom: BorderSide(color: UG.borderSubtle, width: 1)),

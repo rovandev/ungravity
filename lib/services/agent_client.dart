@@ -200,17 +200,23 @@ class AgentClient {
     required List<Map<String, String>> messages,
     required String systemPrompt,
     double temperature = 0.25,
-    int maxSteps = 12,
+    int maxSteps = 30,
+    Map<String, String>? externalLlm,
   }) async* {
+    final payload = <String, dynamic>{
+      'messages': messages,
+      'system_prompt': systemPrompt,
+      'temperature': temperature,
+      'max_steps': maxSteps,
+    };
+    if (externalLlm != null && externalLlm.isNotEmpty) {
+      payload['external_llm'] = externalLlm;
+    }
+
     final request = http.Request('POST', Uri.parse('$_cleanBase/agent/run'))
       ..headers.addAll(_headers)
       ..headers['Accept'] = 'text/event-stream'
-      ..body = jsonEncode({
-        'messages': messages,
-        'system_prompt': systemPrompt,
-        'temperature': temperature,
-        'max_steps': maxSteps,
-      });
+      ..body = jsonEncode(payload);
 
     final response = await _client.send(request);
     if (response.statusCode != 200) {

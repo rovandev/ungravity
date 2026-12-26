@@ -23,6 +23,16 @@ void main() {
     expect(code, contains('def resumable_download('));
     expect(code, contains('def wait_for_tunnel_ready('));
     expect(code, contains('"--protocol", "http2"'));
+    expect(code, contains('browser_open'));
+    expect(code, contains('browser_click'));
+    expect(code, contains('browser_screenshot'));
+    expect(code, contains('web_search'));
+    expect(code, contains('multi_patch'));
+    expect(code, contains('start_process'));
+    expect(code, contains('git_commit'));
+    expect(code, contains('todo_write'));
+    expect(code, contains('memory_save'));
+    expect(code, contains('external_llm'));
     expect(code, contains('ug_testtoken123'));
   });
 
@@ -48,8 +58,12 @@ void main() {
   test('ModelPreset filenames match verified Hugging Face GGUFs', () {
     final qwenCoder = ModelPreset.defaults.firstWhere((m) => m.id == 'qwen3-coder-30b-a3b');
     final qwen38 = ModelPreset.defaults.firstWhere((m) => m.id == 'qwen38-27b');
+    final ds9b = ModelPreset.defaults.firstWhere((m) => m.id == 'deepseek-v41-flash-9b-distill');
+    final ds32b = ModelPreset.defaults.firstWhere((m) => m.id == 'deepseek-r1-32b');
     expect(qwenCoder.filename, 'Huihui-Qwen3-Coder-30B-A3B-Instruct-abliterated.Q4_K_M.gguf');
     expect(qwen38.filename, 'Huihui-Qwen3.8-27B-abliterated-UD-DW-Q4_K_M.gguf');
+    expect(ds9b.filename, 'DeepSeek-V4.1-Flash-1017-Distill-Qwen-9B-Abliterated.i1-Q4_K_M.gguf');
+    expect(ds32b.filename, 'DeepSeek-R1-Distill-Qwen-32B-abliterated-Q4_K_M.gguf');
   });
 
   test('ChatSession round-trips cleanly through JSON', () {

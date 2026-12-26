@@ -3,8 +3,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/ungravity_theme.dart';
 
-/// Authentic Antigravity-style full-bleed Markdown, inline code chips, numbered lists,
-/// and syntax/diff code blocks with copy button.
+/// Pixel-faithful Antigravity mobile Markdown renderer:
+/// - Soft #E4E4E7 body text at 15px / 1.62 line height
+/// - Crisp #FFFFFF bold words & comfortable numbered/bullet lists
+/// - Borderless #1E2025 inline code chips with #8CB4FF JetBrains Mono
+/// - Blockquotes, horizontal rules, and matte #050506 code/diff blocks
 class RichAgentText extends StatelessWidget {
   final String text;
   final bool streaming;
@@ -98,30 +101,56 @@ class _ProseBlock extends StatelessWidget {
 
   Widget _buildLine(String line, bool trailingCursor) {
     final trimmed = line.trimLeft();
+
+    if (trimmed == '---' || trimmed == '***') {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 12),
+        child: Divider(height: 1, color: UG.borderSubtle),
+      );
+    }
+
     if (trimmed.startsWith('### ')) {
       return Padding(
-        padding: const EdgeInsets.only(top: 12, bottom: 4),
+        padding: const EdgeInsets.only(top: 14, bottom: 5),
         child: Text(
           trimmed.substring(4),
-          style: UG.display(size: 15.5, weight: FontWeight.w600, color: UG.textPrimary),
+          style: UG.display(size: 16, weight: FontWeight.w600, color: UG.textBright),
         ),
       );
     }
     if (trimmed.startsWith('## ')) {
       return Padding(
-        padding: const EdgeInsets.only(top: 14, bottom: 5),
+        padding: const EdgeInsets.only(top: 16, bottom: 6),
         child: Text(
           trimmed.substring(3),
-          style: UG.display(size: 17, weight: FontWeight.w700, color: UG.textPrimary),
+          style: UG.display(size: 17.5, weight: FontWeight.w700, color: UG.textBright),
         ),
       );
     }
     if (trimmed.startsWith('# ')) {
       return Padding(
-        padding: const EdgeInsets.only(top: 14, bottom: 6),
+        padding: const EdgeInsets.only(top: 16, bottom: 7),
         child: Text(
           trimmed.substring(2),
-          style: UG.display(size: 19, weight: FontWeight.w700, color: UG.textPrimary),
+          style: UG.display(size: 19.5, weight: FontWeight.w700, color: UG.textBright),
+        ),
+      );
+    }
+
+    if (trimmed.startsWith('> ')) {
+      return Container(
+        margin: const EdgeInsets.symmetric(vertical: 5),
+        padding: const EdgeInsets.fromLTRB(12, 3, 4, 3),
+        decoration: const BoxDecoration(
+          border: Border(left: BorderSide(color: UG.border, width: 2.5)),
+        ),
+        child: SelectableText.rich(
+          TextSpan(
+            children: [
+              ..._parseInline(trimmed.substring(2), baseColor: UG.textSecondary),
+              if (trailingCursor) _cursorSpan(),
+            ],
+          ),
         ),
       );
     }
@@ -129,15 +158,15 @@ class _ProseBlock extends StatelessWidget {
     final numMatch = RegExp(r'^(\d+\.)\s+(.*)$').firstMatch(trimmed);
     if (numMatch != null) {
       return Padding(
-        padding: const EdgeInsets.only(top: 3, bottom: 3),
+        padding: const EdgeInsets.only(top: 4, bottom: 4),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
-              width: 24,
+              width: 26,
               child: Text(
                 numMatch.group(1)!,
-                style: UG.sans(size: 14.5, color: UG.textSecondary, height: 1.55),
+                style: UG.sans(size: 15, color: UG.textSecondary, height: 1.62),
               ),
             ),
             Expanded(
@@ -158,13 +187,13 @@ class _ProseBlock extends StatelessWidget {
     final isBullet = trimmed.startsWith('- ') || trimmed.startsWith('* ');
     if (isBullet) {
       return Padding(
-        padding: const EdgeInsets.only(left: 4, top: 2.5, bottom: 2.5),
+        padding: const EdgeInsets.only(left: 4, top: 3.5, bottom: 3.5),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Padding(
-              padding: EdgeInsets.only(top: 8.5, right: 10),
-              child: CircleAvatar(radius: 2.3, backgroundColor: UG.textSecondary),
+              padding: EdgeInsets.only(top: 9.5, right: 11),
+              child: CircleAvatar(radius: 2.2, backgroundColor: UG.textSecondary),
             ),
             Expanded(
               child: SelectableText.rich(
@@ -182,7 +211,7 @@ class _ProseBlock extends StatelessWidget {
     }
 
     return Padding(
-      padding: EdgeInsets.symmetric(vertical: line.trim().isEmpty ? 4 : 2),
+      padding: EdgeInsets.symmetric(vertical: line.trim().isEmpty ? 5 : 2.5),
       child: SelectableText.rich(
         TextSpan(
           children: [
@@ -199,7 +228,7 @@ class _ProseBlock extends StatelessWidget {
         style: TextStyle(color: UG.accent, fontWeight: FontWeight.w700),
       );
 
-  List<InlineSpan> _parseInline(String input) {
+  List<InlineSpan> _parseInline(String input, {Color baseColor = UG.textPrimary}) {
     final spans = <InlineSpan>[];
     final re = RegExp(r'(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)');
     var last = 0;
@@ -207,36 +236,36 @@ class _ProseBlock extends StatelessWidget {
       if (m.start > last) {
         spans.add(TextSpan(
           text: input.substring(last, m.start),
-          style: UG.sans(size: 14.5, color: UG.textPrimary, height: 1.55),
+          style: UG.sans(size: 15, color: baseColor, height: 1.62),
         ));
       }
       final tok = m.group(0)!;
       if (tok.startsWith('`')) {
+        // Exact Antigravity inline code chip: soft #1E2025 fill, NO harsh border, #8CB4FF mono
         spans.add(WidgetSpan(
           alignment: PlaceholderAlignment.middle,
           child: Container(
-            margin: const EdgeInsets.symmetric(horizontal: 1),
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+            margin: const EdgeInsets.symmetric(horizontal: 1.5),
+            padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2),
             decoration: BoxDecoration(
               color: UG.codeInlineBg,
               borderRadius: BorderRadius.circular(5),
-              border: Border.all(color: UG.border, width: 0.7),
             ),
             child: Text(
               tok.substring(1, tok.length - 1),
-              style: UG.mono(size: 12.2, color: UG.inlineCodeText, height: 1.15),
+              style: UG.mono(size: 12.6, color: UG.inlineCodeText, height: 1.18),
             ),
           ),
         ));
       } else if (tok.startsWith('**')) {
         spans.add(TextSpan(
           text: tok.substring(2, tok.length - 2),
-          style: UG.sans(size: 14.5, color: Colors.white, weight: FontWeight.w600, height: 1.55),
+          style: UG.sans(size: 15, color: Colors.white, weight: FontWeight.w600, height: 1.62),
         ));
       } else {
         spans.add(TextSpan(
           text: tok.substring(1, tok.length - 1),
-          style: UG.sans(size: 14.5, color: UG.textPrimary, height: 1.55).copyWith(
+          style: UG.sans(size: 15, color: const Color(0xFFD4D4D8), height: 1.62).copyWith(
             fontStyle: FontStyle.italic,
           ),
         ));
@@ -246,7 +275,7 @@ class _ProseBlock extends StatelessWidget {
     if (last < input.length) {
       spans.add(TextSpan(
         text: input.substring(last),
-        style: UG.sans(size: 14.5, color: UG.textPrimary, height: 1.55),
+        style: UG.sans(size: 15, color: baseColor, height: 1.62),
       ));
     }
     return spans;
@@ -284,14 +313,14 @@ class _CodeBlockCardState extends State<CodeBlockCard> {
       decoration: BoxDecoration(
         color: UG.bgPure,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: UG.border, width: 1),
+        border: Border.all(color: UG.borderSubtle, width: 1),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6.5),
             decoration: const BoxDecoration(
               color: UG.surface1,
               border: Border(bottom: BorderSide(color: UG.borderSubtle, width: 1)),
@@ -300,7 +329,7 @@ class _CodeBlockCardState extends State<CodeBlockCard> {
               children: [
                 Text(
                   widget.language.isEmpty ? 'code' : widget.language.toLowerCase(),
-                  style: UG.mono(size: 11, color: UG.textSecondary, weight: FontWeight.w500),
+                  style: UG.mono(size: 11, color: UG.textMuted, weight: FontWeight.w500),
                 ),
                 const Spacer(),
                 InkWell(
@@ -312,16 +341,16 @@ class _CodeBlockCardState extends State<CodeBlockCard> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          _copied ? Icons.check_rounded : Icons.copy_rounded,
-                          size: 13,
-                          color: _copied ? UG.live : UG.textSecondary,
+                          _copied ? Icons.check_rounded : Icons.copy_all_outlined,
+                          size: 13.5,
+                          color: _copied ? UG.live : UG.textMuted,
                         ),
                         const SizedBox(width: 4),
                         Text(
                           _copied ? 'Copied' : 'Copy',
                           style: UG.sans(
                             size: 11.5,
-                            color: _copied ? UG.live : UG.textSecondary,
+                            color: _copied ? UG.live : UG.textMuted,
                             weight: FontWeight.w500,
                           ),
                         ),
@@ -362,7 +391,7 @@ class _CodeBlockCardState extends State<CodeBlockCard> {
                   )
                 : SelectableText(
                     widget.code,
-                    style: UG.mono(size: 12, color: const Color(0xFFE5E7EB), height: 1.5),
+                    style: UG.mono(size: 12.2, color: UG.textPrimary, height: 1.52),
                   ),
           ),
         ],

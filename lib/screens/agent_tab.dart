@@ -105,18 +105,47 @@ class _AgentTabState extends State<AgentTab> {
                 leading: Icon(
                   Icons.auto_awesome_rounded,
                   size: 17,
-                  color: c.settings.modelPresetId == p.id ? UG.accent : UG.textMuted,
+                  color: (!c.settings.useExternalApi && c.settings.modelPresetId == p.id)
+                      ? UG.accent
+                      : UG.textMuted,
                 ),
                 title: Text(p.name, style: UG.sans(size: 14, weight: FontWeight.w500)),
                 subtitle: Text(p.subtitle, style: UG.sans(size: 12, color: UG.textSecondary)),
-                trailing: c.settings.modelPresetId == p.id
-                    ? const Icon(Icons.check_rounded, size: 18, color: UG.textPrimary)
+                trailing: (!c.settings.useExternalApi && c.settings.modelPresetId == p.id)
+                    ? const Icon(Icons.check_rounded, size: 18, color: UG.textBright)
                     : Text(p.sizeLabel, style: UG.mono(size: 11, color: UG.textMuted)),
                 onTap: () {
-                  c.saveSettings(c.settings.copyWith(modelPresetId: p.id));
+                  c.saveSettings(c.settings.copyWith(modelPresetId: p.id, useExternalApi: false));
                   Navigator.pop(ctx);
                 },
               ),
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+              leading: Icon(
+                Icons.cloud_outlined,
+                size: 17,
+                color: c.settings.useExternalApi ? UG.accent : UG.textMuted,
+              ),
+              title: Text(
+                'DeepSeek V4.1-Flash 1214 (API)',
+                style: UG.sans(size: 14, weight: FontWeight.w500),
+              ),
+              subtitle: Text(
+                '763B uncensored · Runs tools on Kaggle',
+                style: UG.sans(size: 12, color: UG.textSecondary),
+              ),
+              trailing: c.settings.useExternalApi
+                  ? const Icon(Icons.check_rounded, size: 18, color: UG.textBright)
+                  : Text('API', style: UG.mono(size: 11, color: UG.textMuted)),
+              onTap: () {
+                Navigator.pop(ctx);
+                if (c.externalApiKey.isEmpty) {
+                  widget.onOpenSettings();
+                } else {
+                  c.saveSettings(c.settings.copyWith(useExternalApi: true));
+                }
+              },
+            ),
             const Divider(),
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
@@ -136,7 +165,7 @@ class _AgentTabState extends State<AgentTab> {
                           '${ctxLen ~/ 1024}K',
                           style: UG.mono(
                             size: 12.5,
-                            color: c.settings.ctxLen == ctxLen ? UG.textPrimary : UG.textMuted,
+                            color: c.settings.ctxLen == ctxLen ? UG.textBright : UG.textMuted,
                             weight: c.settings.ctxLen == ctxLen ? FontWeight.w700 : FontWeight.w400,
                           ),
                         ),
@@ -197,27 +226,29 @@ class _AgentTabState extends State<AgentTab> {
                 c.buildModelCacheDataset();
               },
             ),
-            ListTile(
-              leading: const Icon(Icons.folder_outlined, color: UG.textSecondary, size: 20),
-              title: Text('Workspace Files', style: UG.sans(size: 14)),
-              onTap: () {
-                Navigator.pop(ctx);
-                widget.onOpenFiles();
-              },
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 2, 18, 8),
+              child: Text(
+                '39 agent tools: Shell · Processes · Files · Multi-Patch · Git · Python · REST · Web Search · Playwright Browser (open/click/type/scroll/screenshot) · Todo · Memory',
+                style: UG.sans(size: 11.8, color: UG.textMuted, height: 1.45),
+              ),
             ),
             const Divider(),
             for (final qp in const [
+              ('/browse', 'Open https://example.com in the browser, inspect elements, and take a screenshot.'),
+              ('/search', 'Search the web for the latest info on '),
               ('/files', 'List workspace files and summarize the structure.'),
-              ('/plan', 'Create a step-by-step plan before editing files.'),
+              ('/git', 'Check git_status and git_diff, then summarize all changes.'),
               ('/test', 'Run tests or syntax checks and fix any failures.'),
             ])
               ListTile(
                 dense: true,
-                leading: Text(qp.$1, style: UG.mono(size: 12.5, color: UG.inlineCodeText)),
-                title: Text(qp.$2, style: UG.sans(size: 12.8, color: UG.textSecondary)),
+                leading: Text(qp.$1, style: UG.mono(size: 12.2, color: UG.inlineCodeText)),
+                title: Text(qp.$2, maxLines: 1, overflow: TextOverflow.ellipsis, style: UG.sans(size: 12.8, color: UG.textSecondary)),
                 onTap: () {
                   Navigator.pop(ctx);
                   _promptCtrl.text = qp.$2;
+                  _promptCtrl.selection = TextSelection.collapsed(offset: _promptCtrl.text.length);
                 },
               ),
             const SizedBox(height: 6),
@@ -487,21 +518,25 @@ class _AgentTabState extends State<AgentTab> {
           return Align(
             alignment: Alignment.centerRight,
             child: Container(
-              constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.85),
-              margin: const EdgeInsets.only(bottom: 18, top: 4),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.84),
+              margin: const EdgeInsets.only(bottom: 20, top: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
               decoration: BoxDecoration(
                 color: UG.surface2,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: UG.borderSubtle),
+                borderRadius: BorderRadius.circular(20),
               ),
-              child: SelectableText(msg.content, style: UG.sans(size: 14.5, height: 1.45)),
+              child: SelectableText(
+                msg.content,
+                style: UG.sans(size: 15, color: UG.textBright, height: 1.48),
+              ),
             ),
           );
         }
 
         final editTools = msg.tools
-            .where((t) => (t.name == 'write_file' || t.name == 'patch_file') && t.status == ToolStatus.done)
+            .where((t) =>
+                (t.name == 'write_file' || t.name == 'patch_file' || t.name == 'multi_patch') &&
+                t.status == ToolStatus.done)
             .toList();
         final added = editTools.fold<int>(0, (s, t) => s + t.linesAdded);
         final removed = editTools.fold<int>(0, (s, t) => s + t.linesRemoved);
@@ -519,7 +554,7 @@ class _AgentTabState extends State<AgentTab> {
                   child: RichAgentText(text: msg.content, streaming: msg.streaming),
                 )
               else if (msg.streaming && msg.tools.isEmpty)
-                Text('Thinking…', style: UG.sans(size: 13.8, color: UG.textMuted)),
+                Text('Thinking…', style: UG.sans(size: 14.2, color: UG.textMuted)),
 
               if (msg.error != null) ...[
                 const SizedBox(height: 8),
@@ -530,43 +565,43 @@ class _AgentTabState extends State<AgentTab> {
               if (editTools.isNotEmpty) ...[
                 const SizedBox(height: 14),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                   decoration: BoxDecoration(
-                    color: UG.composerBg,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: UG.borderSubtle),
+                    color: UG.surface1,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: UG.surface3),
                   ),
                   child: Row(
                     children: [
                       Text(
                         '${editTools.length} ${editTools.length == 1 ? "file" : "files"} changed',
-                        style: UG.sans(size: 13.2, color: UG.textSecondary),
+                        style: UG.sans(size: 13.5, color: const Color(0xFFD4D4D8)),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 9),
                       if (added > 0)
-                        Text('+$added', style: UG.mono(size: 12.2, color: UG.diffAdd, weight: FontWeight.w500)),
+                        Text('+$added', style: UG.mono(size: 12.5, color: UG.diffAdd, weight: FontWeight.w500)),
                       if (added > 0 && removed > 0) const SizedBox(width: 6),
                       if (removed > 0)
-                        Text('-$removed', style: UG.mono(size: 12.2, color: UG.diffDel, weight: FontWeight.w500)),
+                        Text('-$removed', style: UG.mono(size: 12.5, color: UG.diffDel, weight: FontWeight.w500)),
                       const SizedBox(width: 4),
                       const Icon(Icons.chevron_right_rounded, size: 16, color: UG.textMuted),
                       const Spacer(),
                       InkWell(
                         onTap: widget.onOpenFiles,
-                        borderRadius: BorderRadius.circular(9),
+                        borderRadius: BorderRadius.circular(8),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5.5),
                           decoration: BoxDecoration(
-                            color: UG.surface2,
-                            borderRadius: BorderRadius.circular(9),
-                            border: Border.all(color: UG.border),
+                            color: const Color(0xFF1C1C20),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFF2E2E35)),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.description_outlined, size: 13, color: UG.textPrimary),
-                              const SizedBox(width: 5),
-                              Text('Review', style: UG.sans(size: 12.2, color: UG.textPrimary, weight: FontWeight.w500)),
+                              const Icon(Icons.description_outlined, size: 13.5, color: UG.textBright),
+                              const SizedBox(width: 5.5),
+                              Text('Review', style: UG.sans(size: 12.5, color: UG.textBright, weight: FontWeight.w500, height: 1.1)),
                             ],
                           ),
                         ),
@@ -577,8 +612,11 @@ class _AgentTabState extends State<AgentTab> {
               ],
 
               if (runningCount > 0) ...[
-                const SizedBox(height: 10),
-                Text('$runningCount task running', style: UG.sans(size: 13, color: UG.textSecondary)),
+                const SizedBox(height: 12),
+                Text(
+                  '$runningCount ${runningCount == 1 ? "task" : "tasks"} running',
+                  style: UG.sans(size: 13.5, color: UG.textSecondary),
+                ),
               ],
 
               if (!msg.streaming) ...[
@@ -594,16 +632,16 @@ class _AgentTabState extends State<AgentTab> {
                       },
                       borderRadius: BorderRadius.circular(6),
                       child: const Padding(
-                        padding: EdgeInsets.all(4),
-                        child: Icon(Icons.copy_outlined, size: 16, color: UG.textMuted),
+                        padding: EdgeInsets.all(3),
+                        child: Icon(Icons.copy_all_outlined, size: 16.5, color: UG.textMuted),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    const Icon(Icons.thumb_up_outlined, size: 15, color: UG.textMuted),
-                    const SizedBox(width: 12),
-                    const Icon(Icons.thumb_down_outlined, size: 15, color: UG.textMuted),
-                    const SizedBox(width: 12),
-                    Text(_relativeTime(msg.timestamp), style: UG.sans(size: 12, color: UG.textMuted)),
+                    const SizedBox(width: 11),
+                    const Icon(Icons.thumb_up_outlined, size: 15.5, color: UG.textMuted),
+                    const SizedBox(width: 13),
+                    const Icon(Icons.thumb_down_outlined, size: 15.5, color: UG.textMuted),
+                    const SizedBox(width: 14),
+                    Text(_relativeTime(msg.timestamp), style: UG.sans(size: 12.5, color: UG.textMuted)),
                   ],
                 ),
               ],
@@ -624,10 +662,10 @@ class _AgentTabState extends State<AgentTab> {
       child: Container(
         decoration: BoxDecoration(
           color: UG.composerBg,
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(26),
           border: Border.all(color: UG.border, width: 1),
         ),
-        padding: const EdgeInsets.fromLTRB(16, 12, 10, 10),
+        padding: const EdgeInsets.fromLTRB(18, 14, 12, 10),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -636,7 +674,7 @@ class _AgentTabState extends State<AgentTab> {
               controller: _promptCtrl,
               minLines: 1,
               maxLines: 5,
-              style: UG.sans(size: 15, color: UG.textPrimary),
+              style: UG.sans(size: 16, color: UG.textBright, height: 1.4),
               textInputAction: TextInputAction.newline,
               onSubmitted: (_) => _send(),
               decoration: InputDecoration(
@@ -645,9 +683,9 @@ class _AgentTabState extends State<AgentTab> {
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,
                 focusedBorder: InputBorder.none,
-                contentPadding: const EdgeInsets.only(bottom: 10),
+                contentPadding: const EdgeInsets.only(bottom: 12),
                 hintText: 'Ask anything, @ to mention, / for actions',
-                hintStyle: UG.sans(size: 15, color: UG.textMuted),
+                hintStyle: UG.sans(size: 16, color: UG.textMuted, height: 1.4),
               ),
             ),
             Row(
@@ -660,7 +698,7 @@ class _AgentTabState extends State<AgentTab> {
                     child: Icon(Icons.add_rounded, size: 22, color: UG.textSecondary),
                   ),
                 ),
-                const SizedBox(width: 2),
+                const SizedBox(width: 4),
                 Flexible(
                   child: InkWell(
                     onTap: _openModelPicker,
@@ -670,13 +708,18 @@ class _AgentTabState extends State<AgentTab> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.auto_awesome_rounded, size: 14, color: UG.accent),
+                          ShaderMask(
+                            shaderCallback: (bounds) => const LinearGradient(
+                              colors: [Color(0xFF60A5FA), Color(0xFF34D399), Color(0xFFFBBF24)],
+                            ).createShader(bounds),
+                            child: const Icon(Icons.auto_awesome_rounded, size: 15, color: Colors.white),
+                          ),
                           const SizedBox(width: 6),
                           Flexible(
                             child: Text(
-                              c.settings.activePreset.name,
+                              c.settings.activeModelDisplayName,
                               overflow: TextOverflow.ellipsis,
-                              style: UG.sans(size: 13, color: UG.textSecondary, weight: FontWeight.w500),
+                              style: UG.sans(size: 13.5, color: const Color(0xFFD4D4D8), weight: FontWeight.w500, height: 1.1),
                             ),
                           ),
                           const SizedBox(width: 2),
@@ -735,7 +778,7 @@ class _AgentTabState extends State<AgentTab> {
                               ? Icons.arrow_upward_rounded
                               : Icons.bolt_rounded,
                       size: 19,
-                      color: busy ? Colors.white : const Color(0xFF090A0D),
+                      color: busy ? Colors.white : const Color(0xFF09090B),
                     ),
                   ),
                 ),

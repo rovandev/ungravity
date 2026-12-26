@@ -19,6 +19,7 @@ class AppController extends ChangeNotifier {
   static const _kBootJobKey = 'ungravity_boot_job';
   static const _kCacheJobKey = 'ungravity_cache_job';
   static const _kKernelIdsKey = 'ungravity_kernel_ids';
+  static const _kExtApiKeyKey = 'ungravity_ext_api_key';
 
   final FlutterSecureStorage _secure = const FlutterSecureStorage();
   final KaggleApi _kaggle = KaggleApi();
@@ -26,6 +27,7 @@ class AppController extends ChangeNotifier {
   bool initialized = false;
   KaggleCredentials? credentials;
   AppSettings settings = const AppSettings();
+  String externalApiKey = '';
   QuotaInfo? quota;
   bool cacheDatasetReady = false;
 
@@ -94,6 +96,16 @@ class AppController extends ChangeNotifier {
   DateTime? _cacheLaunchTime;
   bool _appInForeground = true;
 
+  Future<void> saveExternalApiKey(String key) async {
+    externalApiKey = key.trim();
+    if (externalApiKey.isEmpty) {
+      await _secure.delete(key: _kExtApiKeyKey);
+    } else {
+      await _secure.write(key: _kExtApiKeyKey, value: externalApiKey);
+    }
+    notifyListeners();
+  }
+
   Future<void> init() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -105,6 +117,7 @@ class AppController extends ChangeNotifier {
       if (credsStr != null && credsStr.isNotEmpty) {
         credentials = KaggleCredentials.fromJson(jsonDecode(credsStr) as Map<String, dynamic>);
       }
+      externalApiKey = (await _secure.read(key: _kExtApiKeyKey)) ?? '';
       final idsStr = prefs.getString(_kKernelIdsKey);
       if (idsStr != null && idsStr.isNotEmpty) {
         final m = jsonDecode(idsStr) as Map<String, dynamic>;
@@ -936,8 +949,26 @@ class AppController extends ChangeNotifier {
         .map((m) => {'role': m.role == MessageRole.user ? 'user' : 'assistant', 'content': m.content})
         .toList();
 
+    Map<String, String>? extLlm;
+    if (settings.useExternalApi &&
+        settings.externalApiBaseUrl.trim().isNotEmpty &&
+        settings.externalApiModel.trim().isNotEmpty) {
+      extLlm = {
+        'base_url': settings.externalApiBaseUrl.trim(),
+        'model': settings.externalApiModel.trim(),
+        'api_key': externalApiKey.trim(),
+      };
+    }
+
     _agentSub?.cancel();
-    _agentSub = _agent!.streamAgent(messages: historyPayload, systemPrompt: settings.systemPrompt).listen(
+    _agentSub = _agent!
+        .streamAgent(
+      messages: historyPayload,
+      systemPrompt: settings.systemPrompt,
+      maxSteps: 30,
+      externalLlm: extLlm,
+    )
+        .listen(
       (event) {
         final type = (event['type'] ?? '').toString();
         if (type == 'assistant_delta') {
@@ -957,8 +988,12 @@ class AppController extends ChangeNotifier {
             found.durationMs = (event['duration_ms'] is num) ? (event['duration_ms'] as num).toInt() : 0;
             found.linesAdded = (event['added'] is num) ? (event['added'] as num).toInt() : 0;
             found.linesRemoved = (event['removed'] is num) ? (event['removed'] as num).toInt() : 0;
+            final img = event['image_b64']?.toString();
+            if (img != null && img.isNotEmpty) found.imageBase64 = img;
           }
-          if (found != null && (found.name == 'write_file' || found.name == 'patch_file')) {
+          if (found != null &&
+              const {'write_file', 'patch_file', 'multi_patch', 'delete_path', 'move_path', 'download_file'}
+                  .contains(found.name)) {
             unawaited(loadFiles(currentDir));
           }
         } else if (type == 'error') {

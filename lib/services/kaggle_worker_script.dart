@@ -367,13 +367,170 @@ def safe_path(rel: str) -> Path:
         raise ValueError("Path escapes workspace")
     return p
 
+PROCS: dict[int, dict] = {}
+PROCS_LOCK = threading.Lock()
+MEM_FILE = WORKSPACE / ".ungravity_memory.json"
+TODO_FILE = WORKSPACE / ".ungravity_todo.json"
+BROWSER_STATE: dict = {"pw": None, "browser": None, "context": None, "page": None}
+BROWSER_LOCK = threading.Lock()
+
+def _ensure_browser():
+    if BROWSER_STATE["page"] is not None:
+        return BROWSER_STATE["page"]
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        log("Lazy-installing Playwright + Chromium for headless browsing…")
+        retry("install playwright", lambda: run_sh("pip install -q playwright && playwright install chromium && (playwright install-deps chromium || true)", timeout=420), attempts=2, delay=4.0)
+        from playwright.sync_api import sync_playwright
+    pw = sync_playwright().start()
+    browser = pw.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"])
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, user_agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+    page = ctx.new_page()
+    page.set_default_timeout(20000)
+    BROWSER_STATE.update({"pw": pw, "browser": browser, "context": ctx, "page": page})
+    return page
+
+def _close_browser():
+    for k in ("page", "context", "browser", "pw"):
+        obj = BROWSER_STATE.get(k)
+        if obj is not None:
+            try:
+                obj.close() if k != "pw" else obj.stop()
+            except Exception:
+                pass
+        BROWSER_STATE[k] = None
+
+def _snapshot_page(page, max_elements: int = 80) -> str:
+    js = r"""(maxEl) => {
+      document.querySelectorAll('[data-ug-ref]').forEach(e => e.removeAttribute('data-ug-ref'));
+      const els = [];
+      let ref = 1;
+      const sel = 'a[href],button,input,textarea,select,[role=button],[role=link],[role=textbox],[contenteditable=true]';
+      for (const el of document.querySelectorAll(sel)) {
+        if (ref > maxEl) break;
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        const st = getComputedStyle(el);
+        if (st.visibility === 'hidden' || st.display === 'none') continue;
+        el.setAttribute('data-ug-ref', String(ref));
+        const tag = el.tagName.toLowerCase();
+        const type = el.getAttribute('type') || '';
+        const label = (el.innerText || el.value || el.getAttribute('placeholder') || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim().replace(/\\s+/g, ' ').slice(0, 80);
+        const href = tag === 'a' ? (el.getAttribute('href') || '').slice(0, 90) : '';
+        els.push('[' + ref + '] <' + tag + (type ? ' type=' + type : '') + '> ' + label + (href ? ' -> ' + href : ''));
+        ref++;
+      }
+      const txt = (document.body?.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, 3500);
+      return {url: location.href, title: document.title, elements: els, text: txt};
+    }"""
+    snap = page.evaluate(js, max_elements)
+    header = f"URL: {snap.get('url', '')}\\nTITLE: {snap.get('title', '')}"
+    elems = "\\n".join(snap.get("elements") or [])
+    body = snap.get("text") or ""
+    return f"{header}\\n\\nINTERACTIVE ELEMENTS:\\n{elems[:4500]}\\n\\nPAGE TEXT:\\n{body}"
+
+def _resolve_locator(page, args: dict):
+    if args.get("ref") is not None and str(args.get("ref")).strip() != "":
+        return page.locator(f"[data-ug-ref='{str(args['ref']).strip()}']").first
+    if args.get("selector"):
+        return page.locator(str(args["selector"])).first
+    if args.get("text"):
+        return page.get_by_text(str(args["text"]), exact=False).first
+    raise ValueError("Provide ref, selector, or text")
+
+def _strip_html(raw: str) -> str:
+    txt = re.sub(r"<(script|style|noscript)[^>]*>.*?</\\1>", " ", raw, flags=re.S | re.I)
+    txt = re.sub(r"<br\\s*/?>|</p>|</div>|</li>|</h[1-6]>|</tr>", "\\n", txt, flags=re.I)
+    txt = re.sub(r"<[^>]+>", " ", txt)
+    import html as _html
+    txt = _html.unescape(txt)
+    lines = [re.sub(r"[ \\t]+", " ", l).strip() for l in txt.splitlines()]
+    return "\\n".join([l for l in lines if l])
+
+def _web_search_ddg(query: str, max_results: int = 8) -> str:
+    import urllib.parse
+    q = urllib.parse.quote_plus(query)
+    req = urllib.request.Request(
+        f"https://lite.duckduckgo.com/lite/?q={q}",
+        headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"},
+    )
+    raw = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", errors="replace")
+    import html as _html
+    links = re.findall(r"<a[^>]+class=['\\"]result-link['\\"][^>]+href=['\\"]([^'\\"]+)['\\"][^>]*>(.*?)</a>", raw, flags=re.S | re.I)
+    snips = re.findall(r"<td[^>]+class=['\\"]result-snippet['\\"][^>]*>(.*?)</td>", raw, flags=re.S | re.I)
+    if not links:
+        req2 = urllib.request.Request(
+            f"https://html.duckduckgo.com/html/?q={q}",
+            headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"},
+        )
+        raw2 = urllib.request.urlopen(req2, timeout=15).read().decode("utf-8", errors="replace")
+        links = re.findall(r"<a[^>]+class=['\\"]result__a['\\"][^>]+href=['\\"]([^'\\"]+)['\\"][^>]*>(.*?)</a>", raw2, flags=re.S | re.I)
+        snips = re.findall(r"<a[^>]+class=['\\"]result__snippet['\\"][^>]*>(.*?)</a>", raw2, flags=re.S | re.I)
+    out = []
+    for i, (href, title) in enumerate(links[:max_results]):
+        if "uddg=" in href:
+            try:
+                href = urllib.parse.parse_qs(urllib.parse.urlparse(href).query).get("uddg", [href])[0]
+            except Exception:
+                pass
+        t = _html.unescape(re.sub(r"<[^>]+>", "", title)).strip()
+        sn = _html.unescape(re.sub(r"<[^>]+>", "", snips[i])).strip() if i < len(snips) else ""
+        out.append(f"{i+1}. {t}\\n   {href}\\n   {sn}")
+    return "\\n\\n".join(out) if out else f"No web results found for '{query}'."
+
+def _tool_def(name: str, desc: str, props: dict, req: list | None = None) -> dict:
+    p = {"type": "object", "properties": props}
+    if req:
+        p["required"] = req
+    return {"type": "function", "function": {"name": name, "description": desc, "parameters": p}}
+
 TOOLS_SCHEMA = [
-    {"type": "function", "function": {"name": "list_files", "description": "List files and directories inside the workspace.", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}}}},
-    {"type": "function", "function": {"name": "read_file", "description": "Read a text file inside the workspace.", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "start_line": {"type": "integer"}, "end_line": {"type": "integer"}}, "required": ["path"]}}},
-    {"type": "function", "function": {"name": "write_file", "description": "Create or overwrite a file in the workspace.", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}, "required": ["path", "content"]}}},
-    {"type": "function", "function": {"name": "patch_file", "description": "Replace an exact target snippet inside a file.", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "target": {"type": "string"}, "replacement": {"type": "string"}}, "required": ["path", "target", "replacement"]}}},
-    {"type": "function", "function": {"name": "search_text", "description": "Search text across workspace files.", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}},
-    {"type": "function", "function": {"name": "run_command", "description": "Run a bash command in /kaggle/working/project.", "parameters": {"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]}}},
+    # Files & Code
+    _tool_def("list_files", "List workspace dir.", {"path": {"type": "string"}}),
+    _tool_def("find_files", "Find files by glob pattern.", {"pattern": {"type": "string"}}, ["pattern"]),
+    _tool_def("read_file", "Read file (optional line range).", {"path": {"type": "string"}, "start_line": {"type": "integer"}, "end_line": {"type": "integer"}}, ["path"]),
+    _tool_def("write_file", "Create/overwrite file.", {"path": {"type": "string"}, "content": {"type": "string"}}, ["path", "content"]),
+    _tool_def("patch_file", "Replace exact snippet in file.", {"path": {"type": "string"}, "target": {"type": "string"}, "replacement": {"type": "string"}}, ["path", "target", "replacement"]),
+    _tool_def("multi_patch", "Apply multiple {target,replacement} edits.", {"path": {"type": "string"}, "edits": {"type": "array", "items": {"type": "object"}}}, ["path", "edits"]),
+    _tool_def("delete_path", "Delete file or folder.", {"path": {"type": "string"}}, ["path"]),
+    _tool_def("move_path", "Move or rename file/folder.", {"src": {"type": "string"}, "dst": {"type": "string"}}, ["src", "dst"]),
+    _tool_def("search_text", "Grep text/regex across workspace.", {"query": {"type": "string"}, "regex": {"type": "boolean"}}, ["query"]),
+    _tool_def("file_info", "File size, line count, mtime.", {"path": {"type": "string"}}, ["path"]),
+    # Git
+    _tool_def("git_status", "Show git status.", {}),
+    _tool_def("git_diff", "Show git diff.", {"path": {"type": "string"}}),
+    _tool_def("git_log", "Show recent git commits.", {"limit": {"type": "integer"}}),
+    _tool_def("git_commit", "Stage all and commit.", {"message": {"type": "string"}}, ["message"]),
+    # Shell, Processes & Python
+    _tool_def("run_command", "Run bash command.", {"command": {"type": "string"}, "timeout": {"type": "integer"}}, ["command"]),
+    _tool_def("start_process", "Start background server/process.", {"command": {"type": "string"}}, ["command"]),
+    _tool_def("process_status", "Check running background process.", {"pid": {"type": "integer"}}),
+    _tool_def("kill_process", "Stop background process by pid.", {"pid": {"type": "integer"}}, ["pid"]),
+    _tool_def("python_exec", "Run Python snippet in workspace.", {"code": {"type": "string"}}, ["code"]),
+    _tool_def("system_info", "Show GPU, CPU, RAM, disk, ports.", {}),
+    # Web Search & HTTP
+    _tool_def("web_search", "Search the web (DuckDuckGo).", {"query": {"type": "string"}, "max_results": {"type": "integer"}}, ["query"]),
+    _tool_def("fetch_url", "Fetch readable text from URL.", {"url": {"type": "string"}}, ["url"]),
+    _tool_def("http_request", "Make REST HTTP request.", {"method": {"type": "string"}, "url": {"type": "string"}, "headers": {"type": "object"}, "body": {"type": "string"}}, ["url"]),
+    _tool_def("download_file", "Download URL into workspace.", {"url": {"type": "string"}, "path": {"type": "string"}}, ["url", "path"]),
+    # Real Headless Chromium Browser (Playwright)
+    _tool_def("browser_open", "Open URL in headless browser & list [ref] elements.", {"url": {"type": "string"}}, ["url"]),
+    _tool_def("browser_click", "Click element by ref, selector, or text.", {"ref": {"type": "integer"}, "selector": {"type": "string"}, "text": {"type": "string"}}),
+    _tool_def("browser_type", "Fill/type into input by ref/selector.", {"ref": {"type": "integer"}, "selector": {"type": "string"}, "text": {"type": "string"}, "press_enter": {"type": "boolean"}}, ["text"]),
+    _tool_def("browser_press", "Press keyboard key (Enter/Tab/Escape).", {"key": {"type": "string"}}, ["key"]),
+    _tool_def("browser_scroll", "Scroll page (down/up/top/bottom).", {"direction": {"type": "string"}}),
+    _tool_def("browser_select", "Select dropdown option by ref/selector.", {"ref": {"type": "integer"}, "selector": {"type": "string"}, "value": {"type": "string"}}, ["value"]),
+    _tool_def("browser_eval", "Evaluate JavaScript in browser page.", {"script": {"type": "string"}}, ["script"]),
+    _tool_def("browser_extract", "Extract page text, links, or forms.", {"mode": {"type": "string"}}),
+    _tool_def("browser_screenshot", "Capture screenshot of current page.", {"path": {"type": "string"}, "full_page": {"type": "boolean"}}),
+    _tool_def("browser_back", "Navigate browser back.", {}),
+    _tool_def("browser_close", "Close headless browser.", {}),
+    # Planning & Memory
+    _tool_def("todo_write", "Save structured checklist [{title,status}].", {"items": {"type": "array", "items": {"type": "object"}}}, ["items"]),
+    _tool_def("todo_read", "Read saved checklist.", {}),
+    _tool_def("memory_save", "Save persistent project note.", {"key": {"type": "string"}, "note": {"type": "string"}}, ["key", "note"]),
+    _tool_def("memory_search", "Search saved project notes.", {"query": {"type": "string"}}),
 ]
 
 def extract_xml_tool_calls(text: str) -> list[dict]:
@@ -391,7 +548,9 @@ def extract_xml_tool_calls(text: str) -> list[dict]:
     return calls
 
 def execute_tool(name: str, args: dict) -> tuple[str, bool, int, int]:
+    STATE["last_tool_image"] = None
     try:
+        # ---- Files & Code ----
         if name == "list_files":
             p = safe_path(str(args.get("path", ".")))
             if not p.exists():
@@ -402,6 +561,10 @@ def execute_tool(name: str, args: dict) -> tuple[str, bool, int, int]:
                 if e.name != ".git"
             ]
             return ("\\n".join(items) if items else "(empty directory)"), True, 0, 0
+        if name == "find_files":
+            pat = str(args["pattern"])
+            matches = [str(p.relative_to(WORKSPACE)) for p in sorted(WORKSPACE.glob(pat)) if ".git" not in p.parts]
+            return ("\\n".join(matches[:200]) if matches else f"No files match '{pat}'"), True, 0, 0
         if name == "read_file":
             p = safe_path(str(args["path"]))
             if not p.exists() or p.is_dir():
@@ -429,17 +592,258 @@ def execute_tool(name: str, args: dict) -> tuple[str, bool, int, int]:
                 return "Target snippet not found in file.", False, 0, 0
             p.write_text(text.replace(target, repl, 1), encoding="utf-8")
             return f"Patched {p.relative_to(WORKSPACE)}.", True, len(repl.splitlines()), len(target.splitlines())
+        if name == "multi_patch":
+            p = safe_path(str(args["path"]))
+            if not p.exists():
+                return f"File not found: {args['path']}", False, 0, 0
+            text = p.read_text(encoding="utf-8", errors="replace")
+            added = removed = 0
+            for ed in (args.get("edits") or []):
+                t, r = str(ed["target"]), str(ed["replacement"])
+                if t not in text:
+                    return f"Target not found: {t[:80]}", False, 0, 0
+                text = text.replace(t, r, 1)
+                added += len(r.splitlines())
+                removed += len(t.splitlines())
+            p.write_text(text, encoding="utf-8")
+            return f"Applied {len(args.get('edits') or [])} patches to {p.relative_to(WORKSPACE)}.", True, added, removed
+        if name == "delete_path":
+            p = safe_path(str(args["path"]))
+            if not p.exists():
+                return f"Not found: {args['path']}", False, 0, 0
+            shutil.rmtree(p) if p.is_dir() else p.unlink()
+            return f"Deleted {args['path']}", True, 0, 0
+        if name == "move_path":
+            src, dst = safe_path(str(args["src"])), safe_path(str(args["dst"]))
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dst))
+            return f"Moved {args['src']} -> {args['dst']}", True, 0, 0
         if name == "search_text":
             q = str(args["query"])
-            res = subprocess.run(["grep", "-rn", "--exclude-dir=.git", q, "."], cwd=str(WORKSPACE), capture_output=True, text=True, timeout=15)
+            cmd = ["grep", "-rn", "--exclude-dir=.git"]
+            cmd.append("-E" if args.get("regex") else "-F")
+            cmd.extend([q, "."])
+            res = subprocess.run(cmd, cwd=str(WORKSPACE), capture_output=True, text=True, timeout=20)
             out = (res.stdout or "").strip()
-            return (out[:10000] if out else f"No matches for '{q}'"), True, 0, 0
+            return (out[:12000] if out else f"No matches for '{q}'"), True, 0, 0
+        if name == "file_info":
+            p = safe_path(str(args["path"]))
+            if not p.exists():
+                return f"Not found: {args['path']}", False, 0, 0
+            st = p.stat()
+            lc = len(p.read_text(encoding="utf-8", errors="replace").splitlines()) if p.is_file() else 0
+            return f"path={p.relative_to(WORKSPACE)} type={'dir' if p.is_dir() else 'file'} size={st.st_size}B lines={lc} mtime={int(st.st_mtime)}", True, 0, 0
+
+        # ---- Git ----
+        if name == "git_status":
+            res = subprocess.run("git status --short --branch", shell=True, cwd=str(WORKSPACE), capture_output=True, text=True, timeout=15)
+            return ((res.stdout or "") + (res.stderr or "")).strip() or "clean", (res.returncode == 0), 0, 0
+        if name == "git_diff":
+            path = f" -- {args['path']}" if args.get("path") else ""
+            res = subprocess.run(f"git diff{path}", shell=True, cwd=str(WORKSPACE), capture_output=True, text=True, timeout=20)
+            out = (res.stdout or res.stderr or "").strip()
+            return (out[:14000] if out else "No uncommitted diff."), (res.returncode == 0), 0, 0
+        if name == "git_log":
+            n = max(1, min(30, int(args.get("limit") or 10)))
+            res = subprocess.run(f"git log -n {n} --oneline", shell=True, cwd=str(WORKSPACE), capture_output=True, text=True, timeout=15)
+            return ((res.stdout or res.stderr or "").strip() or "No commits."), (res.returncode == 0), 0, 0
+        if name == "git_commit":
+            msg = str(args["message"]).replace("'", "'\\''")
+            res = subprocess.run(f"git add -A && git commit -m '{msg}'", shell=True, cwd=str(WORKSPACE), capture_output=True, text=True, timeout=25)
+            return ((res.stdout or "") + (res.stderr or "")).strip()[:8000], (res.returncode == 0), 0, 0
+
+        # ---- Shell, Processes & Python ----
         if name == "run_command":
-            res = subprocess.run(str(args["command"]), shell=True, cwd=str(WORKSPACE), capture_output=True, text=True, timeout=120)
+            to = max(5, min(300, int(args.get("timeout") or 120)))
+            res = subprocess.run(str(args["command"]), shell=True, cwd=str(WORKSPACE), capture_output=True, text=True, timeout=to)
             combined = (res.stdout or "") + (("\\n[stderr]\\n" + res.stderr) if res.stderr else "")
             if len(combined) > 16000:
                 combined = combined[:16000] + "\\n... (truncated)"
             return f"exit_code={res.returncode}\\n{combined}".strip(), (res.returncode == 0), 0, 0
+        if name == "start_process":
+            cmd = str(args["command"])
+            log_path = f"/tmp/ug_proc_{int(time.time()*1000)}.log"
+            lf = open(log_path, "w")
+            proc = subprocess.Popen(cmd, shell=True, cwd=str(WORKSPACE), stdout=lf, stderr=subprocess.STDOUT)
+            with PROCS_LOCK:
+                PROCS[proc.pid] = {"proc": proc, "cmd": cmd, "log": log_path, "start": int(time.time())}
+            time.sleep(0.8)
+            tail = Path(log_path).read_text(errors="ignore")[-2000:]
+            return f"Started pid={proc.pid} log={log_path} running={proc.poll() is None}\\n{tail}", True, 0, 0
+        if name == "process_status":
+            with PROCS_LOCK:
+                pid = args.get("pid")
+                if pid is not None:
+                    info = PROCS.get(int(pid))
+                    if not info:
+                        return f"Unknown pid {pid}", False, 0, 0
+                    tail = Path(info["log"]).read_text(errors="ignore")[-4000:]
+                    return f"pid={pid} running={info['proc'].poll() is None} cmd={info['cmd']}\\n{tail}", True, 0, 0
+                lines = [f"pid={k} running={v['proc'].poll() is None} cmd={v['cmd']}" for k, v in PROCS.items()]
+            return ("\\n".join(lines) if lines else "No managed background processes."), True, 0, 0
+        if name == "kill_process":
+            pid = int(args["pid"])
+            with PROCS_LOCK:
+                info = PROCS.get(pid)
+                if not info:
+                    return f"Unknown pid {pid}", False, 0, 0
+                try:
+                    info["proc"].terminate()
+                    info["proc"].wait(timeout=3)
+                except Exception:
+                    info["proc"].kill()
+            return f"Stopped pid={pid}", True, 0, 0
+        if name == "python_exec":
+            tmp = Path("/tmp/ug_exec.py")
+            tmp.write_text(str(args["code"]), encoding="utf-8")
+            penv = os.environ.copy()
+            penv["PYTHONPATH"] = str(WORKSPACE) + (os.pathsep + penv["PYTHONPATH"] if penv.get("PYTHONPATH") else "")
+            res = subprocess.run([sys.executable, str(tmp)], cwd=str(WORKSPACE), env=penv, capture_output=True, text=True, timeout=120)
+            out = (res.stdout or "") + (("\\n[stderr]\\n" + res.stderr) if res.stderr else "")
+            return (out[:16000] if out else "(no output)"), (res.returncode == 0), 0, 0
+        if name == "system_info":
+            info = subprocess.run("uname -a; nproc; free -h; df -h / /kaggle/working 2>/dev/null || df -h /; ss -tulpn 2>/dev/null | head -n 20 || true", shell=True, capture_output=True, text=True, timeout=10)
+            return f"GPUs: {json.dumps(gpu_telemetry())}\\n{info.stdout[:6000]}", True, 0, 0
+
+        # ---- Web Search & HTTP ----
+        if name == "web_search":
+            return _web_search_ddg(str(args["query"]), max_results=max(1, min(12, int(args.get("max_results") or 8)))), True, 0, 0
+        if name == "fetch_url":
+            url = str(args["url"])
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"})
+            raw = urllib.request.urlopen(req, timeout=20).read().decode("utf-8", errors="replace")
+            clean = _strip_html(raw) if ("<html" in raw.lower() or "<body" in raw.lower() or "<div" in raw.lower()) else raw
+            return clean[:14000], True, 0, 0
+        if name == "http_request":
+            method = str(args.get("method") or "GET").upper()
+            url = str(args["url"])
+            hdrs = dict(args.get("headers") or {})
+            body = args.get("body")
+            data = str(body).encode("utf-8") if body is not None else None
+            req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
+            try:
+                with urllib.request.urlopen(req, timeout=25) as r:
+                    txt = r.read().decode("utf-8", errors="replace")[:12000]
+                    return f"HTTP {r.status}\\n{txt}", True, 0, 0
+            except urllib.error.HTTPError as he:
+                return f"HTTP {he.code}\\n{he.read().decode('utf-8', errors='replace')[:8000]}", False, 0, 0
+        if name == "download_file":
+            p = safe_path(str(args["path"]))
+            p.parent.mkdir(parents=True, exist_ok=True)
+            run_sh(f'curl -fL -C - --retry 3 -o "{p}" "{args["url"]}"', timeout=300)
+            return f"Downloaded {p.stat().st_size} bytes to {p.relative_to(WORKSPACE)}", True, 0, 0
+
+        # ---- Playwright Headless Browser ----
+        if name == "browser_open":
+            with BROWSER_LOCK:
+                page = _ensure_browser()
+                page.goto(str(args["url"]), wait_until="domcontentloaded", timeout=30000)
+                try:
+                    page.wait_for_load_state("networkidle", timeout=6000)
+                except Exception:
+                    pass
+                return _snapshot_page(page), True, 0, 0
+        if name == "browser_click":
+            with BROWSER_LOCK:
+                page = _ensure_browser()
+                _resolve_locator(page, args).click(timeout=12000)
+                page.wait_for_timeout(1200)
+                return _snapshot_page(page), True, 0, 0
+        if name == "browser_type":
+            with BROWSER_LOCK:
+                page = _ensure_browser()
+                loc = _resolve_locator(page, args)
+                loc.fill(str(args["text"]), timeout=12000)
+                if args.get("press_enter"):
+                    loc.press("Enter")
+                    page.wait_for_timeout(1500)
+                else:
+                    page.wait_for_timeout(400)
+                return _snapshot_page(page), True, 0, 0
+        if name == "browser_press":
+            with BROWSER_LOCK:
+                page = _ensure_browser()
+                page.keyboard.press(str(args["key"]))
+                page.wait_for_timeout(800)
+                return _snapshot_page(page), True, 0, 0
+        if name == "browser_scroll":
+            with BROWSER_LOCK:
+                page = _ensure_browser()
+                d = str(args.get("direction") or "down").lower()
+                if d == "top":
+                    page.evaluate("window.scrollTo(0, 0)")
+                elif d == "bottom":
+                    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                elif d == "up":
+                    page.evaluate("window.scrollBy(0, -650)")
+                else:
+                    page.evaluate("window.scrollBy(0, 650)")
+                page.wait_for_timeout(500)
+                return _snapshot_page(page), True, 0, 0
+        if name == "browser_select":
+            with BROWSER_LOCK:
+                page = _ensure_browser()
+                _resolve_locator(page, args).select_option(str(args["value"]), timeout=10000)
+                page.wait_for_timeout(500)
+                return _snapshot_page(page), True, 0, 0
+        if name == "browser_eval":
+            with BROWSER_LOCK:
+                page = _ensure_browser()
+                val = page.evaluate(str(args["script"]))
+                return json.dumps(val, ensure_ascii=False, default=str)[:12000], True, 0, 0
+        if name == "browser_extract":
+            with BROWSER_LOCK:
+                page = _ensure_browser()
+                mode = str(args.get("mode") or "text").lower()
+                if mode == "links":
+                    data = page.evaluate("() => Array.from(document.querySelectorAll('a[href]')).slice(0,100).map(a => ({text:(a.innerText||'').trim().slice(0,80), href:a.href}))")
+                    return json.dumps(data, ensure_ascii=False, indent=2)[:12000], True, 0, 0
+                if mode == "forms":
+                    data = page.evaluate("() => Array.from(document.querySelectorAll('form')).map(f => ({action:f.action, method:f.method, inputs:Array.from(f.querySelectorAll('input,textarea,select')).map(i => ({name:i.name,type:i.type,placeholder:i.placeholder}))}))")
+                    return json.dumps(data, ensure_ascii=False, indent=2)[:12000], True, 0, 0
+                return _snapshot_page(page), True, 0, 0
+        if name == "browser_screenshot":
+            with BROWSER_LOCK:
+                page = _ensure_browser()
+                rel = str(args.get("path") or f".screenshots/shot_{int(time.time())}.jpg")
+                p = safe_path(rel)
+                p.parent.mkdir(parents=True, exist_ok=True)
+                img_bytes = page.screenshot(path=str(p), full_page=bool(args.get("full_page")), type="jpeg", quality=62)
+                STATE["last_tool_image"] = base64.b64encode(img_bytes).decode("ascii")
+                return f"Saved screenshot ({len(img_bytes)}B) to {p.relative_to(WORKSPACE)} · {page.url}", True, 0, 0
+        if name == "browser_back":
+            with BROWSER_LOCK:
+                page = _ensure_browser()
+                page.go_back(timeout=15000)
+                return _snapshot_page(page), True, 0, 0
+        if name == "browser_close":
+            with BROWSER_LOCK:
+                _close_browser()
+                return "Browser closed.", True, 0, 0
+
+        # ---- Planning & Memory ----
+        if name == "todo_write":
+            items = args.get("items") or []
+            TODO_FILE.write_text(json.dumps(items, indent=2), encoding="utf-8")
+            lines = [f"[{'x' if i.get('status')=='done' else ('>' if i.get('status')=='in_progress' else ' ')}] {i.get('title','')}" for i in items]
+            return ("\\n".join(lines) if lines else "Checklist cleared."), True, 0, 0
+        if name == "todo_read":
+            if not TODO_FILE.exists():
+                return "(no checklist saved)", True, 0, 0
+            return TODO_FILE.read_text(encoding="utf-8"), True, 0, 0
+        if name == "memory_save":
+            data = json.loads(MEM_FILE.read_text(encoding="utf-8")) if MEM_FILE.exists() else {}
+            data[str(args["key"])] = {"note": str(args["note"]), "ts": int(time.time())}
+            MEM_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            return f"Saved note '{args['key']}'.", True, 0, 0
+        if name == "memory_search":
+            if not MEM_FILE.exists():
+                return "(no saved notes)", True, 0, 0
+            q = str(args.get("query") or "").lower()
+            data = json.loads(MEM_FILE.read_text(encoding="utf-8"))
+            hits = {k: v for k, v in data.items() if not q or q in k.lower() or q in str(v).lower()}
+            return json.dumps(hits, indent=2)[:8000] if hits else f"No memory hits for '{q}'", True, 0, 0
+
         return f"Unknown tool: {name}", False, 0, 0
     except Exception as ex:
         return f"Tool error: {ex}", False, 0, 0
@@ -455,6 +859,17 @@ def save_and_exit(reason: str):
         send_beacon("stopped", {"reason": reason})
     except Exception:
         pass
+    try:
+        _close_browser()
+    except Exception:
+        pass
+    with PROCS_LOCK:
+        for info in PROCS.values():
+            try:
+                if info["proc"].poll() is None:
+                    info["proc"].terminate()
+            except Exception:
+                pass
     proc = STATE.get("backend_proc")
     if proc and proc.poll() is None:
         try:
@@ -590,7 +1005,14 @@ def build_app():
         messages_in = body.get("messages", [])
         sys_prompt = body.get("system_prompt") or DEFAULT_SYSTEM_PROMPT
         temperature = float(body.get("temperature", 0.25))
-        max_steps = int(body.get("max_steps", 12))
+        max_steps = int(body.get("max_steps", 30))
+        ext = body.get("external_llm") or {}
+        llm_base = (str(ext.get("base_url") or "")).strip().rstrip("/") or STATE["llm_base"]
+        llm_model = (str(ext.get("model") or "")).strip() or STATE["model_alias"]
+        llm_key = (str(ext.get("api_key") or "")).strip()
+        llm_headers = {"Content-Type": "application/json"}
+        if llm_key:
+            llm_headers["Authorization"] = f"Bearer {llm_key}"
         STATE["cancel_event"].clear()
         def sse(d: dict) -> bytes:
             return f"data: {json.dumps(d)}\\n\\n".encode("utf-8")
@@ -604,9 +1026,9 @@ def build_app():
                         if STATE["cancel_event"].is_set():
                             yield sse({"type": "error", "message": "Stopped by user."})
                             break
-                        payload = {"model": STATE["model_alias"], "messages": msgs, "tools": TOOLS_SCHEMA, "tool_choice": "auto", "temperature": temperature, "stream": True}
+                        payload = {"model": llm_model, "messages": msgs, "tools": TOOLS_SCHEMA, "tool_choice": "auto", "temperature": temperature, "stream": True}
                         text_buf, tc_map = "", {}
-                        async with client.stream("POST", f"{STATE['llm_base']}/chat/completions", json=payload) as resp:
+                        async with client.stream("POST", f"{llm_base}/chat/completions", headers=llm_headers, json=payload) as resp:
                             if resp.status_code != 200:
                                 yield sse({"type": "error", "message": f"Model error {resp.status_code}: {(await resp.aread()).decode('utf-8', errors='ignore')[:500]}"})
                                 return
@@ -654,8 +1076,12 @@ def build_app():
                             yield sse({"type": "tool_call", "id": tc["id"], "name": tc["name"], "args": parsed_args})
                             t0 = time.time()
                             out, ok, added, removed = await asyncio.to_thread(execute_tool, tc["name"], parsed_args)
-                            yield sse({"type": "tool_result", "id": tc["id"], "name": tc["name"], "output": out[:8000], "ok": ok, "duration_ms": int((time.time() - t0) * 1000), "added": added, "removed": removed})
-                            msgs.append({"role": "tool", "tool_call_id": tc["id"], "content": out})
+                            ev = {"type": "tool_result", "id": tc["id"], "name": tc["name"], "output": out[:8000], "ok": ok, "duration_ms": int((time.time() - t0) * 1000), "added": added, "removed": removed}
+                            img = STATE.get("last_tool_image")
+                            if img:
+                                ev["image_b64"] = img
+                            yield sse(ev)
+                            msgs.append({"role": "tool", "tool_call_id": tc["id"], "content": out[:12000]})
                         with STATE_LOCK:
                             STATE["last_ping"] = time.time()
                 yield sse({"type": "done"})

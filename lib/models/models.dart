@@ -60,11 +60,29 @@ class ModelPreset {
     ModelPreset(
       id: 'qwen3-coder-30b-a3b',
       name: 'Qwen3-Coder 30B-A3B',
-      subtitle: 'Abliterated · MoE (3B active) · Fast on T4×2',
+      subtitle: 'Abliterated · MoE (3B active) · Best free T4×2',
       repoId: 'mradermacher/Huihui-Qwen3-Coder-30B-A3B-Instruct-abliterated-GGUF',
       filename: 'Huihui-Qwen3-Coder-30B-A3B-Instruct-abliterated.Q4_K_M.gguf',
       sizeLabel: '18.6 GB',
       tag: 'Recommended',
+    ),
+    ModelPreset(
+      id: 'deepseek-v41-flash-9b-distill',
+      name: 'DeepSeek V4.1-Flash Distill 9B',
+      subtitle: 'Abliterated · Ultra-fast T4×2 · Great for browsing',
+      repoId: 'mradermacher/DeepSeek-V4.1-Flash-1017-Distill-Qwen-9B-Abliterated-i1-GGUF',
+      filename: 'DeepSeek-V4.1-Flash-1017-Distill-Qwen-9B-Abliterated.i1-Q4_K_M.gguf',
+      sizeLabel: '6.0 GB',
+      tag: 'DeepSeek',
+    ),
+    ModelPreset(
+      id: 'deepseek-r1-32b',
+      name: 'DeepSeek R1-Distill 32B',
+      subtitle: 'Abliterated · Heavy reasoning & coding on T4×2',
+      repoId: 'bartowski/DeepSeek-R1-Distill-Qwen-32B-abliterated-GGUF',
+      filename: 'DeepSeek-R1-Distill-Qwen-32B-abliterated-Q4_K_M.gguf',
+      sizeLabel: '19.9 GB',
+      tag: 'DeepSeek',
     ),
     ModelPreset(
       id: 'qwen38-27b',
@@ -179,6 +197,7 @@ class ToolEvent {
   int durationMs;
   int linesAdded;
   int linesRemoved;
+  String? imageBase64;
 
   ToolEvent({
     required this.id,
@@ -189,6 +208,7 @@ class ToolEvent {
     this.durationMs = 0,
     this.linesAdded = 0,
     this.linesRemoved = 0,
+    this.imageBase64,
   });
 
   Map<String, dynamic> toJson() => {
@@ -200,6 +220,7 @@ class ToolEvent {
         'durationMs': durationMs,
         'linesAdded': linesAdded,
         'linesRemoved': linesRemoved,
+        if (imageBase64 != null) 'imageBase64': imageBase64,
       };
 
   factory ToolEvent.fromJson(Map<String, dynamic> j) => ToolEvent(
@@ -214,17 +235,26 @@ class ToolEvent {
         durationMs: (j['durationMs'] is num) ? (j['durationMs'] as num).toInt() : 0,
         linesAdded: (j['linesAdded'] is num) ? (j['linesAdded'] as num).toInt() : 0,
         linesRemoved: (j['linesRemoved'] is num) ? (j['linesRemoved'] as num).toInt() : 0,
+        imageBase64: j['imageBase64']?.toString(),
       );
 
   String get summary {
-    if (name == 'run_command') {
+    if (name == 'run_command' || name == 'start_process') {
       return (args['command'] ?? '').toString();
     }
-    if (args.containsKey('path')) {
-      return (args['path'] ?? '').toString();
-    }
-    if (args.containsKey('query')) {
-      return '"${args['query']}"';
+    if (args.containsKey('url')) return (args['url'] ?? '').toString();
+    if (args.containsKey('path')) return (args['path'] ?? '').toString();
+    if (args.containsKey('pattern')) return (args['pattern'] ?? '').toString();
+    if (args.containsKey('query')) return '"${args['query']}"';
+    if (args.containsKey('ref')) return '[${args['ref']}] ${args['text'] ?? ''}';
+    if (args.containsKey('selector')) return (args['selector'] ?? '').toString();
+    if (args.containsKey('message')) return (args['message'] ?? '').toString();
+    if (args.containsKey('pid')) return 'pid ${args['pid']}';
+    if (args.containsKey('direction')) return (args['direction'] ?? '').toString();
+    if (args.containsKey('key')) return (args['key'] ?? '').toString();
+    if (args.containsKey('code')) {
+      final s = (args['code'] ?? '').toString().replaceAll('\n', ' ');
+      return s.length > 60 ? '${s.substring(0, 60)}…' : s;
     }
     return args.isEmpty ? '' : jsonEncode(args);
   }
@@ -414,6 +444,17 @@ class TerminalEntry {
 }
 
 class AppSettings {
+  static const String defaultSystemPrompt =
+      'You are UnGravity, an autonomous full-stack engineering and web-automation agent inside Linux (/kaggle/working/project). '
+      'You have tools for files/code (list_files, read_file, write_file, patch_file, multi_patch, delete_path, move_path, find_files, search_text, file_info), '
+      'shell & background servers (run_command, start_process, process_status, kill_process, python_exec, system_info), '
+      'git (git_status, git_diff, git_commit, git_log), '
+      'web & HTTP (web_search, fetch_url, http_request, download_file), '
+      'a real headless Chromium browser via Playwright (browser_open, browser_click, browser_type, browser_press, browser_scroll, browser_select, browser_eval, browser_extract, browser_screenshot, browser_back, browser_close), '
+      'planning & memory (todo_write, todo_read, memory_save, memory_search). '
+      'When browsing, call browser_open first to get numbered [ref] IDs for every button/link/input, then click/type using those refs. '
+      'Verify every code edit by running tests/commands and report concisely with clickable file names.';
+
   final String modelPresetId;
   final String customRepoId;
   final String customFilename;
@@ -426,6 +467,9 @@ class AppSettings {
   final String cacheDatasetSlug;
   final String manualTunnelUrl;
   final String manualSessionToken;
+  final bool useExternalApi;
+  final String externalApiBaseUrl;
+  final String externalApiModel;
   final String systemPrompt;
 
   const AppSettings({
@@ -441,8 +485,10 @@ class AppSettings {
     this.cacheDatasetSlug = 'ungravity-models',
     this.manualTunnelUrl = '',
     this.manualSessionToken = '',
-    this.systemPrompt =
-        'You are UnGravity, an expert autonomous software engineering agent running inside a Linux workspace (/kaggle/working/project). Use the provided tools to inspect files, write clean code, run shell commands/tests, verify your changes, and report concisely.',
+    this.useExternalApi = false,
+    this.externalApiBaseUrl = 'https://cloud-api.near.ai/v1',
+    this.externalApiModel = 'deepseek-ai/DeepSeek-V4.1-Flash-1214-abliterated',
+    this.systemPrompt = defaultSystemPrompt,
   });
 
   ModelPreset get activePreset {
@@ -464,6 +510,13 @@ class AppSettings {
     return base;
   }
 
+  String get activeModelDisplayName {
+    if (useExternalApi && externalApiModel.trim().isNotEmpty) {
+      return externalApiModel.trim().split('/').last;
+    }
+    return activePreset.name;
+  }
+
   AppSettings copyWith({
     String? modelPresetId,
     String? customRepoId,
@@ -477,6 +530,9 @@ class AppSettings {
     String? cacheDatasetSlug,
     String? manualTunnelUrl,
     String? manualSessionToken,
+    bool? useExternalApi,
+    String? externalApiBaseUrl,
+    String? externalApiModel,
     String? systemPrompt,
   }) =>
       AppSettings(
@@ -492,6 +548,9 @@ class AppSettings {
         cacheDatasetSlug: cacheDatasetSlug ?? this.cacheDatasetSlug,
         manualTunnelUrl: manualTunnelUrl ?? this.manualTunnelUrl,
         manualSessionToken: manualSessionToken ?? this.manualSessionToken,
+        useExternalApi: useExternalApi ?? this.useExternalApi,
+        externalApiBaseUrl: externalApiBaseUrl ?? this.externalApiBaseUrl,
+        externalApiModel: externalApiModel ?? this.externalApiModel,
         systemPrompt: systemPrompt ?? this.systemPrompt,
       );
 
@@ -508,6 +567,9 @@ class AppSettings {
         'cacheDatasetSlug': cacheDatasetSlug,
         'manualTunnelUrl': manualTunnelUrl,
         'manualSessionToken': manualSessionToken,
+        'useExternalApi': useExternalApi,
+        'externalApiBaseUrl': externalApiBaseUrl,
+        'externalApiModel': externalApiModel,
         'systemPrompt': systemPrompt,
       };
 
@@ -524,8 +586,10 @@ class AppSettings {
         cacheDatasetSlug: (j['cacheDatasetSlug'] ?? 'ungravity-models').toString(),
         manualTunnelUrl: (j['manualTunnelUrl'] ?? '').toString(),
         manualSessionToken: (j['manualSessionToken'] ?? '').toString(),
-        systemPrompt: (j['systemPrompt'] ??
-                'You are UnGravity, an expert autonomous software engineering agent running inside a Linux workspace (/kaggle/working/project). Use the provided tools to inspect files, write clean code, run shell commands/tests, verify your changes, and report concisely.')
-            .toString(),
+        useExternalApi: j['useExternalApi'] == true,
+        externalApiBaseUrl: (j['externalApiBaseUrl'] ?? 'https://cloud-api.near.ai/v1').toString(),
+        externalApiModel:
+            (j['externalApiModel'] ?? 'deepseek-ai/DeepSeek-V4.1-Flash-1214-abliterated').toString(),
+        systemPrompt: (j['systemPrompt'] ?? defaultSystemPrompt).toString(),
       );
 }
